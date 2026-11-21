@@ -2,6 +2,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import type { ManualOutreachItem } from "@/lib/outreach";
 import { ManualSteps } from "./manual-steps";
+import { API_URL } from "@/lib/api";
 
 function item(overrides: Partial<ManualOutreachItem> = {}): ManualOutreachItem {
   return {
@@ -92,7 +93,8 @@ describe("ManualSteps", () => {
       />,
     );
     expect(screen.getByText("Assets ready")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "logo-concept-1.png" })).toHaveAttribute("href", "/api/files/a.png");
+    // files are served by the API: a bare /api/files/... link would open on the dashboard and 404
+    expect(screen.getByRole("link", { name: "logo-concept-1.png" })).toHaveAttribute("href", `${API_URL}/api/files/a.png`);
     fireEvent.click(screen.getByRole("button", { name: /Mark as sent/ }));
     expect(h.onMarkSent).toHaveBeenCalledOnce();
   });
