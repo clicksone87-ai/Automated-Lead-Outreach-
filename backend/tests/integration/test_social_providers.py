@@ -258,7 +258,9 @@ async def test_source_keeps_only_fresh_posts_and_rotates(monkeypatch: pytest.Mon
     tiktok = next(lead for lead in leads if lead.source_item_id == "tiktok:71")
     assert tiktok.evidence_data["provider"] == "ensembledata"
     assert tiktok.evidence_data["platform"] == "tiktok" and tiktok.author == "baker"
-    assert ctx.state["stats"]["tiktok"] == {"seen": 2, "fresh": 1, "query": "need a website"}
+    assert ctx.state["stats"]["tiktok"] == {
+        "seen": 2, "fresh": 1, "relevant": 1, "query": "need a website",
+    }  # fmt: skip
     off = _settings(ensembledata_api_token="t", social_sources_enabled=False)
     async with session_scope() as s:
         ctx = SourceContext(s, None, off, rs, {})  # type: ignore[arg-type]
@@ -319,3 +321,23 @@ async def test_reddit_falls_back_to_socialcrawl_on_connect_timeout() -> None:
         posts = await router.search(s, "reddit", "need a website", agent="d")
     await router.aclose()
     assert [(p.provider, p.id) for p in posts] == [("socialcrawl", "1abc")]
+
+
+@respx.mock
+async def test_source_drops_fresh_posts_that_ask_for_nothing() -> None:
+    """Providers match loosely: a fresh post about something else must not become a lead."""
+    respx.get("https://ensembledata.com/apis/tt/keyword/search").mock(
+        return_value=httpx.Response(200, json={"data": {"data": [
+            aweme("81", FRESH, "Thinking of buying a PS5, any advice?"),
+            aweme("82", FRESH, "Can anyone recommend a web designer? I need a website"),
+        ]}})
+    )  # fmt: skip
+    settings = _settings(ensembledata_api_token="t", social_platforms="tiktok")
+    src = SocialProvidersSource()
+    async with session_scope() as s:
+        rs = await runtime_settings.load(s)
+        ctx = SourceContext(s, None, settings, rs, {"platforms_per_run": 1})  # type: ignore[arg-type]
+        leads = await src.fetch(ctx)
+    assert [lead.source_item_id for lead in leads] == ["tiktok:82"]
+    assert ctx.state["stats"]["tiktok"]["relevant"] == 1
+    assert ctx.state["seen_by_day"]  # posts seen are kept per platform per day

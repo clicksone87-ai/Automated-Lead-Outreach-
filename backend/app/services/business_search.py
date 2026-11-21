@@ -98,23 +98,25 @@ async def start_job(
     return job
 
 
-async def _fetch(settings: Settings, src: str, job: DiscoveryJob) -> list[FoundBusiness]:
+async def _fetch(
+    settings: Settings, src: str, job: DiscoveryJob, limit: int
+) -> list[FoundBusiness]:
     if src == "osm":
         return await Overpass(settings.overpass_urls, per_minute=settings.overpass_max_requests_per_minute,
                               attribution=settings.osm_attribution,
                               contact=settings.overpass_contact).search(
-            job.country, job.city, job.category, job.max_results)  # fmt: skip
+            job.country, job.city, job.category, limit)  # fmt: skip
     if src == "fr_recherche":
         return await FrRechercheEntreprises(
             settings.fr_recherche_entreprises_url, max_rps=settings.fr_recherche_max_rps
-        ).search(job.city, job.category, job.max_results)
+        ).search(job.city, job.category, limit)
     if src == "no_brreg":
         return await NoBrreg(settings.no_brreg_api_url).search(
-            job.city, job.category, job.max_results
+            job.city, job.category, limit
         )
     if src == "companies_house":
         return await CompaniesHouseSearch(_secret(settings.companies_house_api_key)).search(
-            job.city, job.category, job.max_results
+            job.city, job.category, limit
         )
     raise OpenDataError(f"unknown source {src}")
 
@@ -213,8 +215,12 @@ async def run_job(job_id: uuid.UUID, settings: Settings, *, industry: str | None
     errors: list[str] = []
     per_source: dict[str, int] = {}
     for src in list(job.sources):
+        # max_results is for the whole search, not per source: later sources fill what is left.
+        remaining = job.max_results - len(found)
+        if remaining <= 0:
+            break
         try:
-            got = await _fetch(settings, src, job)
+            got = (await _fetch(settings, src, job, remaining))[:remaining]
         except (OpenDataError, ValueError, OSError) as exc:
             errors.append(f"{src}: {exc}"[:300])
             continue

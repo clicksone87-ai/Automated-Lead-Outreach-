@@ -14,6 +14,7 @@ from fastapi import APIRouter, HTTPException, status
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import select
+from sqlalchemy.orm import aliased
 
 from app.adapters.gmail import compose_url, draft_url
 from app.api.deps import AdaptersDep, SessionDep, SettingsDep
@@ -229,6 +230,7 @@ async def manual_outreach_mark_sent(
 
 @router.get("/approvals")
 async def approvals(session: SessionDep, state: str = "pending") -> list[dict[str, Any]]:
+    newer = aliased(Proposal)
     rows = (
         await session.execute(
             select(Proposal, Lead, Business)
@@ -239,6 +241,14 @@ async def approvals(session: SessionDep, state: str = "pending") -> list[dict[st
                 # Track A only: drafts for a manual route are worked in Manual outreach.
                 Proposal.to_email.is_not(None),
                 working(),
+                # one card per lead: only its newest draft in this state, never an old version
+                ~select(newer.id)
+                .where(
+                    newer.lead_id == Proposal.lead_id,
+                    newer.approval_status == state,
+                    newer.version > Proposal.version,
+                )
+                .exists(),
             )
             .order_by(Proposal.created_at)
             .limit(100)

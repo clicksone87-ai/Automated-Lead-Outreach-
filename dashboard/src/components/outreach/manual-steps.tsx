@@ -6,6 +6,7 @@ import { StatusPill } from "@/components/common/status-pill";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
+import { API_URL } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import type { AssetKind, AssetsProgress, ManualOutreachItem } from "@/lib/outreach";
 
@@ -146,7 +147,8 @@ export function ManualSteps({ item, pending, onConfirm, onContactFailed, onPrepa
         <ul aria-label="Assets to send" className="mb-3 flex flex-wrap gap-2 text-xs">
           {item.attachments.map((a) => (
             <li key={a.url}>
-              <a href={a.url} target="_blank" rel="noopener noreferrer" className="rounded border px-2 py-1 hover:bg-muted">
+              {/* files are served by the API, not the dashboard: a bare /api/files/... link 404s */}
+              <a href={`${API_URL}${a.url}`} target="_blank" rel="noopener noreferrer" className="rounded border px-2 py-1 hover:bg-muted">
                 {a.filename ?? a.kind ?? "file"}
               </a>
             </li>

@@ -251,6 +251,25 @@ async def test_concurrent_competitor_lookups_share_one_search() -> None:
     assert CountingSearch.calls == 1
 
 
+async def test_competitor_search_failure_does_not_stop_the_heavy_lane() -> None:
+    """Every search provider down (a network outage, all credits used): no competitors, but
+    the audit and the logos still run instead of the whole heavy lane failing."""
+    import httpx  # noqa: PLC0415
+
+    from app.services.competitors import competitor_domains  # noqa: PLC0415
+
+    class DownSearch:
+        is_mock = False
+
+        async def search(self, session: object, query: str, **kw: object) -> list[object]:
+            raise httpx.ConnectError("[Errno -5] No address associated with hostname")
+
+    biz = Business(name="Evans", normalized_name="evans", domain="evans.example.com", country="US")
+    brief = {"business_type": "painter", "location": "Joplin, MO"}
+    async with session_scope() as s:
+        assert await competitor_domains(s, DownSearch(), biz, brief, agent="branding") == []  # type: ignore[arg-type]
+
+
 def test_heavy_in_progress_expires() -> None:
     now = datetime.now(UTC)
     recent = {"queued": (now - timedelta(minutes=5)).isoformat()}

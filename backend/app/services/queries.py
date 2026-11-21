@@ -113,6 +113,17 @@ STOPPED = {
 # "Not useful" leads are not "stopped work": they have their own tab and stay out of every
 # working view and count (not_useful_leads.working()).
 AGENTS = ("discovery", *PIPELINE_ORDER)
+#: The pipeline steps (agent_runs.agent) whose success means a lead reached each stage.
+STAGE_AGENTS: dict[str, tuple[str, ...]] = {
+    "requirements": ("requirements",),
+    "contact": ("contact_enrichment",),
+    "audit": ("audit_light", "audit"),
+    "branding": ("branding",),
+    "builder": ("website_builder",),
+    "qa": ("quality_check",),
+    "proposal": ("proposal",),
+    "outreach": ("outreach",),
+}
 
 
 def integrations_out(settings: Settings, adapters: Adapters) -> list[IntegrationOut]:
@@ -297,13 +308,33 @@ async def overview(session: AsyncSession) -> OverviewOut:
             )
         ).all()
     )
-    stages: list[StageCount] = []
-    cumulative = 0
-    for key, label, statuses in reversed(STAGES):
-        current = sum(int(counts.get(s, 0)) for s in statuses)
-        cumulative += current
-        stages.append(StageCount(key=key, label=label, current=current, reached=cumulative))
-    stages.reverse()
+    # "reached" = working leads that really completed the stage's step, from agent_runs. Adding
+    # up the current statuses of later stages overcounted: fast-lane leads skip the heavy steps,
+    # and leads that stopped after a step were not counted at all.
+    reached_by_stage: dict[str, int] = {}
+    for key, agents in STAGE_AGENTS.items():
+        reached_by_stage[key] = int(
+            (
+                await session.execute(
+                    select(func.count(func.distinct(AgentRun.lead_id)))
+                    .join(Lead, Lead.id == AgentRun.lead_id)
+                    .where(
+                        AgentRun.status == RunStatus.SUCCEEDED,
+                        AgentRun.agent.in_(agents),
+                        working(),
+                    )
+                )
+            ).scalar_one()
+        )
+    stages = [
+        StageCount(
+            key=key,
+            label=label,
+            current=sum(int(counts.get(s, 0)) for s in statuses),
+            reached=reached_by_stage.get(key, 0),
+        )
+        for key, label, statuses in STAGES
+    ]
     # "reached" for discovery = every lead ever found (stopped ones included)
     total = sum(int(v) for v in counts.values())
     stages[0].reached = total
@@ -326,9 +357,10 @@ async def overview(session: AsyncSession) -> OverviewOut:
             .where(working(), Lead.created_at >= now - timedelta(days=7))
         )
     ).scalar_one()
+    # Leads waiting for a person, not drafts: a lead counts once even if an old draft is left.
     awaiting = (
         await session.execute(
-            select(func.count())
+            select(func.count(func.distinct(Proposal.lead_id)))
             .select_from(Proposal)
             .join(Lead, Lead.id == Proposal.lead_id)
             .where(

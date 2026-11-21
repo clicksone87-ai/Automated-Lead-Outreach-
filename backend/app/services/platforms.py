@@ -18,23 +18,30 @@ QUALIFIED_MIN, HIGH_MIN = 60, 75
 #: platform → (label, source keys). Apify sources and the official APIs report together; the
 #: retired Apify X and Reddit keys stay so their stored leads are still counted.
 PROVIDERS_SOURCE = "social_providers"
+SCOUT_SOURCE = "scout_profiles"
+P, S = PROVIDERS_SOURCE, SCOUT_SOURCE
 PLATFORMS: dict[str, tuple[str, tuple[str, ...]]] = {
-    "x": ("X", ("social_x", "x", f"{PROVIDERS_SOURCE}:x")),
-    "reddit": ("Reddit", ("social_reddit", "reddit", f"{PROVIDERS_SOURCE}:reddit")),
-    "instagram": ("Instagram", ("social_instagram", f"{PROVIDERS_SOURCE}:instagram")),
-    "facebook": ("Facebook", ("social_facebook", "meta", f"{PROVIDERS_SOURCE}:facebook")),
-    "tiktok": ("TikTok", (f"{PROVIDERS_SOURCE}:tiktok",)),
-    "threads": ("Threads", (f"{PROVIDERS_SOURCE}:threads",)),
-    "youtube": ("YouTube", (f"{PROVIDERS_SOURCE}:youtube",)),
-    "linkedin": ("LinkedIn", (f"{PROVIDERS_SOURCE}:linkedin",)),
+    "x": ("X", ("social_x", "x", f"{P}:x")),
+    "reddit": ("Reddit", ("social_reddit", "reddit", f"{P}:reddit")),
+    "instagram": ("Instagram", ("social_instagram", f"{P}:instagram", f"{S}:instagram")),
+    "facebook": ("Facebook", ("social_facebook", "meta", f"{P}:facebook")),
+    "tiktok": ("TikTok", (f"{P}:tiktok", f"{S}:tiktok")),
+    "threads": ("Threads", (f"{P}:threads",)),
+    "youtube": ("YouTube", (f"{P}:youtube", f"{S}:youtube")),
+    "linkedin": ("LinkedIn", (f"{P}:linkedin",)),
+    # Scout profile searches only (no provider offers a post search there)
+    "pinterest": ("Pinterest", (f"{S}:pinterest",)),
+    "linktree": ("Linktree", (f"{S}:linktree",)),
+    "twitch": ("Twitch", (f"{S}:twitch",)),
+    "github": ("GitHub", (f"{S}:github",)),
 }
 # Leads from the providers source report under "social_providers:<platform>" (the platform is
-# the prefix of their source_item_id).
+# the prefix of their source_item_id), Scout leads under "scout_profiles:<platform>"
+# (source_item_id "scout:<platform>:<handle>"), so every social lead is counted on a platform
+# and the Sources total matches the Social tab on the Leads page.
 _LEAD_KEY = case(
-    (
-        Lead.source == PROVIDERS_SOURCE,
-        literal(f"{PROVIDERS_SOURCE}:") + func.split_part(Lead.source_item_id, ":", 1),
-    ),
+    (Lead.source == P, literal(f"{P}:") + func.split_part(Lead.source_item_id, ":", 1)),
+    (Lead.source == S, literal(f"{S}:") + func.split_part(Lead.source_item_id, ":", 2)),
     else_=Lead.source,
 )
 
@@ -46,7 +53,7 @@ async def platform_report(
     since = now - timedelta(days=days)
     day0 = (now - timedelta(days=days - 1)).replace(hour=0, minute=0, second=0, microsecond=0)
     keys = [k for _, ks in PLATFORMS.values() for k in ks]
-    lead_sources = [k for k in keys if ":" not in k] + [PROVIDERS_SOURCE]
+    lead_sources = [k for k in keys if ":" not in k] + [PROVIDERS_SOURCE, SCOUT_SOURCE]
 
     seller = Brief.data["intent"]["signals"].has_key("seller_not_buyer")
     # Lead counts are working leads only; "sellers filtered" counts what was dropped on purpose.
@@ -97,6 +104,17 @@ async def platform_report(
         ).scalars()
     }
 
+    # The providers source runs several platforms at once; it keeps posts seen per platform
+    # per day in its state (see social_providers._count_seen).
+    provider_state = (sources[PROVIDERS_SOURCE].config or {}).get("_state", {}) if (
+        PROVIDERS_SOURCE in sources
+    ) else {}
+    provider_seen: dict[str, int] = {}
+    for d, bucket in (provider_state.get("seen_by_day") or {}).items():
+        if d >= day0.date().isoformat() and isinstance(bucket, dict):
+            for plat, n in bucket.items():
+                provider_seen[plat] = provider_seen.get(plat, 0) + int(n)
+
     out: list[PlatformStat] = []
     for platform, (label, ks) in PLATFORMS.items():
         totals = [sum(by_source.get(k, (0,) * 5)[i] for k in ks) for i in range(5)]
@@ -107,8 +125,9 @@ async def platform_report(
                 if 0 <= idx < days:
                     daily[idx] += int(n)
         rows = [sources[k] for k in ks if k in sources]
-        if any(k.startswith(f"{PROVIDERS_SOURCE}:") for k in ks) and PROVIDERS_SOURCE in sources:
-            rows.append(sources[PROVIDERS_SOURCE])
+        for parent in (PROVIDERS_SOURCE, SCOUT_SOURCE):
+            if any(k.startswith(f"{parent}:") for k in ks) and parent in sources:
+                rows.append(sources[parent])
         last = max((s for s in rows if s.last_run_at), key=lambda s: s.last_run_at, default=None)  # type: ignore[arg-type, return-value]
         out.append(
             PlatformStat(
@@ -121,7 +140,8 @@ async def platform_report(
                 qualified=totals[2],
                 high=totals[3],
                 sellers_filtered=totals[4],
-                items_seen=sum(runs.get(k, (0, 0, 0))[0] for k in ks),
+                items_seen=sum(runs.get(k, (0, 0, 0))[0] for k in ks)
+                + provider_seen.get(platform, 0),
                 runs=sum(runs.get(k, (0, 0, 0))[1] for k in ks),
                 failed_runs=sum(runs.get(k, (0, 0, 0))[2] for k in ks),
                 last_run_at=last.last_run_at if last else None,

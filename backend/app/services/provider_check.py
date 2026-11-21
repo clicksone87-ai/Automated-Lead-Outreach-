@@ -232,7 +232,8 @@ async def check_all(  # noqa: PLR0915 - one small closure per provider
         await run(name, fn)
     for name, fn, configured in (
         ("gmail", gmail, bool(settings.gmail_mode)),
-        ("serper_fallback", serper_fallback, settings.serper_api_key_fallback is not None),
+        # an empty line in .env (KEY=) is "not set", not a key to test
+        ("serper_fallback", serper_fallback, bool(secret(settings.serper_api_key_fallback))),
     ):
         if not configured:
             out.append(CheckResult(name, False, "needs_api_key", "not set"))

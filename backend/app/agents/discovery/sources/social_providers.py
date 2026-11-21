@@ -2,7 +2,8 @@
 HikerAPI): TikTok, Reddit, X, Threads, YouTube, Instagram, Facebook and LinkedIn.
 
 Each run searches a few platforms (rotating) with one intent phrase each. Only posts from the
-last SOCIAL_MAX_POST_AGE_HOURS are kept; sellers are rejected later by the prefilter.
+last SOCIAL_MAX_POST_AGE_HOURS that ask for a website, logo, redesign or SEO are kept; sellers
+are rejected later by the prefilter.
 Read-only: nothing is ever posted.
 
 Cap math (defaults: every 60 min, platforms_per_run=3, SOCIAL_PROVIDER_DAILY_CAP=50 credits per
@@ -18,6 +19,7 @@ and Linktree have no post search at any provider; the Scout source covers them a
 from __future__ import annotations
 
 import logging
+from datetime import UTC, datetime, timedelta
 from typing import Any, ClassVar
 
 from app.adapters.social import (
@@ -29,7 +31,7 @@ from app.adapters.social import (
     SocialProviderError,
     SocialRouter,
 )
-from app.agents.discovery.base import RawLead, SourceContext
+from app.agents.discovery.base import RawLead, SourceContext, looks_like_request
 from app.agents.discovery.freshness import is_fresh_post
 from app.agents.discovery.sources.social_apify import IG_HASHTAGS, INTENT_PHRASES
 from app.config import Settings
@@ -74,6 +76,21 @@ def to_raw_lead(p: SocialPost, query: str) -> RawLead:
             **p.extra,
         },
     )
+
+
+SEEN_DAYS = 31
+
+
+def _count_seen(state: dict[str, Any], platform: str, n: int) -> None:
+    """Posts seen per platform per day: one source run covers several platforms, so the
+    Sources page can't split `source_runs.items_seen` by platform without this."""
+    today = datetime.now(UTC).date()
+    by_day: dict[str, dict[str, int]] = state.setdefault("seen_by_day", {})
+    bucket = by_day.setdefault(today.isoformat(), {})
+    bucket[platform] = int(bucket.get(platform, 0)) + n
+    oldest = (today - timedelta(days=SEEN_DAYS)).isoformat()
+    for day in [d for d in by_day if d < oldest]:
+        del by_day[day]
 
 
 class SocialProvidersSource:
@@ -128,9 +145,15 @@ class SocialProvidersSource:
             except SocialProviderError as exc:
                 failures.append(str(exc)[:200])
                 continue
+            _count_seen(ctx.state, platform, len(posts))
             fresh = [p for p in posts if is_fresh_post(p.posted_at, ctx.settings)]
-            stats[platform] = {"seen": len(posts), "fresh": len(fresh), "query": query}
-            leads += [to_raw_lead(p, query) for p in fresh]
+            # Providers match the query loosely (a PS5 question, a doctor's advice thread ...):
+            # keep only posts that actually ask for a website, logo, redesign or SEO.
+            relevant = [p for p in fresh if looks_like_request(p.text or "")]
+            stats[platform] = {
+                "seen": len(posts), "fresh": len(fresh), "relevant": len(relevant), "query": query,
+            }  # fmt: skip
+            leads += [to_raw_lead(p, query) for p in relevant]
         if failures and not leads:
             ctx.state["_degraded"] = "; ".join(failures)[:500]
         return leads

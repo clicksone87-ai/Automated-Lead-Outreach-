@@ -56,7 +56,8 @@ async def test_platform_report_counts_leads_runs_and_sellers() -> None:
     by = {p.platform: p for p in report.platforms}
     assert report.recent_hours == 8
     assert list(by) == [
-        "x", "reddit", "instagram", "facebook", "tiktok", "threads", "youtube", "linkedin"
+        "x", "reddit", "instagram", "facebook", "tiktok", "threads", "youtube", "linkedin",
+        "pinterest", "linktree", "twitch", "github",
     ]  # fmt: skip
     x = by["x"]
     assert (x.leads, x.leads_recent, x.qualified, x.high, x.sellers_filtered) == (3, 3, 1, 1, 1)
