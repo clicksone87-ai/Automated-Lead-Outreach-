@@ -13,6 +13,15 @@ class ORM(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
+class TunnelOut(BaseModel):
+    """Where new preview links point: named tunnel, quick tunnel or none (screenshots only)."""
+
+    #: named | quick | none
+    mode: str
+    base_url: str | None
+    note: str
+
+
 class IntegrationOut(BaseModel):
     key: str
     label: str

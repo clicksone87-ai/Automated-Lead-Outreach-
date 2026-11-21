@@ -254,6 +254,26 @@ export interface paths {
         patch: operations["patch_settings_api_settings_patch"];
         trace?: never;
     };
+    "/api/tunnel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Tunnel Status
+         * @description The address new emails use for preview links (never a local one).
+         */
+        get: operations["tunnel_status_api_tunnel_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/integrations": {
         parameters: {
             query?: never;
@@ -1968,6 +1988,18 @@ export interface components {
             /** To Proposal P90 S */
             to_proposal_p90_s: number | null;
         };
+        /**
+         * TunnelOut
+         * @description Where new preview links point: named tunnel, quick tunnel or none (screenshots only).
+         */
+        TunnelOut: {
+            /** Mode */
+            mode: string;
+            /** Base Url */
+            base_url: string | null;
+            /** Note */
+            note: string;
+        };
         /** ValidationError */
         ValidationError: {
             /** Location */
@@ -2478,6 +2510,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SettingsOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    tunnel_status_api_tunnel_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TunnelOut"];
                 };
             };
             /** @description Validation Error */

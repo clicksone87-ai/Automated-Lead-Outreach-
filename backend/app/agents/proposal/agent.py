@@ -38,6 +38,7 @@ from app.services.email_links import preview_id_for, preview_public_url, sender_
 from app.services.manual_outreach import sync_queue
 from app.services.not_useful import NotUsefulReason
 from app.services.not_useful_leads import stop
+from app.services.tunnel import preview_base
 from app.services.unsubscribe import make_token, unsubscribe_link
 
 logger = logging.getLogger(__name__)
@@ -448,7 +449,10 @@ class ProposalAgent:
         if preview is not None and preview.qa_status == "passed":
             # Built from settings, not the stored URL: a tunnel set up after the build counts,
             # and a stored localhost URL can never reach an email.
-            preview_url = preview_public_url(ctx.settings, preview_id_for(lead.id))
+            tunnel = await preview_base(ctx.settings, ctx.session)
+            preview_url = preview_public_url(
+                ctx.settings, preview_id_for(lead.id), tunnel.base_url
+            )
             shots = preview.screenshots or {}
             for key in ("desktop", "mobile"):
                 if shots.get(key):

@@ -25,6 +25,31 @@ def nav_pages() -> list[str]:
     return list(dict.fromkeys(re.findall(r'href:\s*"(/[^"]*)"', NAV.read_text(encoding="utf-8"))))
 
 
+# The dashboard keeps one live connection open (/api/events, server-sent events), so the network
+# never goes fully idle; "networkidle" would wait until the timeout on every page.
+LIVE_STREAMS = ("/api/events",)
+QUIET_MS, MAX_WAIT_S = 750, 45
+
+
+def _live(url: str) -> bool:
+    return any(s in url for s in LIVE_STREAMS)
+
+
+def _wait_quiet(page: object, pending: set[str]) -> None:
+    """Wait until no request other than the live stream has been in flight for QUIET_MS."""
+    deadline = time.monotonic() + MAX_WAIT_S
+    quiet_since = None
+    while time.monotonic() < deadline:
+        if pending:
+            quiet_since = None
+        elif quiet_since is None:
+            quiet_since = time.monotonic()
+        elif (time.monotonic() - quiet_since) * 1000 >= QUIET_MS:
+            return
+        page.wait_for_timeout(100)  # type: ignore[attr-defined]
+    raise TimeoutError(f"requests still running after {MAX_WAIT_S}s: {sorted(pending)[:3]}")
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--base", default="http://localhost:3000")
@@ -47,9 +72,14 @@ def main() -> int:
                     if "/api/" in r.url and r.status >= 400 else None)  # fmt: skip
             page.on("pageerror", lambda e, x=errors: x.append(str(e)))
             t = time.monotonic()
+            pending: set[str] = set()
+            page.on("request", lambda r, s=pending: s.add(r.url) if not _live(r.url) else None)
+            page.on("requestfinished", lambda r, s=pending: s.discard(r.url))
+            page.on("requestfailed", lambda r, s=pending: s.discard(r.url))
             try:
-                resp = page.goto(args.base + path, wait_until="networkidle", timeout=90_000)
+                resp = page.goto(args.base + path, wait_until="load", timeout=90_000)
                 status = resp.status if resp else 0
+                _wait_quiet(page, pending)
             except Exception as exc:  # report and continue with the next page
                 status, errors = 0, [*errors, f"{type(exc).__name__}: {exc}"]
             page.wait_for_timeout(1500)

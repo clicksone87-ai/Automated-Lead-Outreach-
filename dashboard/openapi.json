@@ -1030,6 +1030,53 @@
     }
    }
   },
+  "/api/tunnel": {
+   "get": {
+    "summary": "Tunnel Status",
+    "description": "The address new emails use for preview links (never a local one).",
+    "operationId": "tunnel_status_api_tunnel_get",
+    "parameters": [
+     {
+      "name": "authorization",
+      "in": "header",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/TunnelOut"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
   "/api/integrations": {
    "get": {
     "summary": "Integrations",
@@ -6508,6 +6555,37 @@
     ],
     "title": "TimingsOut",
     "description": "How long leads take, per step (agent_runs) and per lane, over the last `window_days`."
+   },
+   "TunnelOut": {
+    "properties": {
+     "mode": {
+      "type": "string",
+      "title": "Mode"
+     },
+     "base_url": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Base Url"
+     },
+     "note": {
+      "type": "string",
+      "title": "Note"
+     }
+    },
+    "type": "object",
+    "required": [
+     "mode",
+     "base_url",
+     "note"
+    ],
+    "title": "TunnelOut",
+    "description": "Where new preview links point: named tunnel, quick tunnel or none (screenshots only)."
    },
    "ValidationError": {
     "properties": {

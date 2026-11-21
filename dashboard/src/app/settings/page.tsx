@@ -15,7 +15,7 @@ import { Label } from "@/components/ui/label";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import type { SettingsOut } from "@/lib/api";
 import { countryName, languageName, money, titleCase, usd } from "@/lib/format";
-import { useOverview, usePatchSettings, useSettings } from "@/lib/queries";
+import { useOverview, usePatchSettings, useSettings, useTunnel } from "@/lib/queries";
 import { cn } from "@/lib/utils";
 import { LANGUAGES as LANGS } from "@/lib/markets";
 
@@ -28,6 +28,7 @@ const SECTIONS = [
   ["integrations", "Integrations"],
   ["pricing", "Pricing"],
   ["sender", "Sender identity"],
+  ["previews", "Preview links"],
 ] as const;
 
 //const LANGS = ["en", "de", "fr", "es"];
@@ -371,6 +372,10 @@ function SettingsView({ data }: { data: SettingsOut }) {
             ))}
           </dl>
         </Section>
+
+        <Section id="previews" title="Preview links" description="Clients open website previews through a Cloudflare Tunnel to the preview-only port. Screenshots are attached to every email either way.">
+          <PreviewLinks />
+        </Section>
       </div>
     </div>
   );
@@ -398,5 +403,34 @@ export default function SettingsPage() {
       <PageHeader title="Settings" description="Autonomy, limits, budgets, languages, market, integrations and pricing." />
       {isError ? <ErrorState error={error} onRetry={() => refetch()} /> : isLoading || !data ? <RowsSkeleton rows={10} /> : <SettingsView data={data} />}
     </>
+  );
+}
+
+
+type TunnelMode = { label: string; tone: "success" | "warning" | "neutral" };
+const NO_TUNNEL: TunnelMode = { label: "No tunnel", tone: "neutral" };
+const TUNNEL_MODE: Record<string, TunnelMode> = {
+  named: { label: "Named tunnel", tone: "success" },
+  quick: { label: "Quick tunnel", tone: "warning" },
+  none: NO_TUNNEL,
+};
+
+function PreviewLinks() {
+  const { data, isLoading, isError, error, refetch } = useTunnel();
+  if (isError) return <ErrorState error={error} onRetry={() => refetch()} />;
+  if (isLoading || !data) return <RowsSkeleton rows={1} />;
+  const mode = TUNNEL_MODE[data.mode] ?? NO_TUNNEL;
+  return (
+    <div className="space-y-2 text-sm">
+      <div className="flex flex-wrap items-center gap-2">
+        <StatusPill tone={mode.tone}>{mode.label}</StatusPill>
+        {data.base_url ? (
+          <a href={data.base_url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 font-mono text-xs text-primary hover:underline">
+            {data.base_url} <ExternalLink className="size-3" />
+          </a>
+        ) : null}
+      </div>
+      <p className={cn("text-muted-foreground", data.mode === "quick" && "text-warning-soft-foreground")}>{data.note}</p>
+    </div>
   );
 }

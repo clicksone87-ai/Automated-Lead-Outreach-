@@ -45,6 +45,7 @@ from app.services.manual_outreach import ManualOutreachError, list_queue, set_st
 from app.services.not_useful_leads import working
 from app.services.outreach_jobs import suppress
 from app.services.sending import MarkSentError, mark_sent
+from app.services.tunnel import preview_base
 from app.services.unsubscribe import make_token, read_token, unsubscribe_link
 
 router = APIRouter(prefix="/api")
@@ -308,9 +309,11 @@ async def edit(
     # Links are rebuilt from settings so an older draft can never carry a localhost address.
     token = make_token(settings, lead.business_id, p.to_email or f"lead:{lead.id}")
     draft["unsubscribe_url"] = unsubscribe_link(settings, token)
-    draft["preview_url"] = (
-        preview_public_url(settings, preview_id_for(lead.id)) if draft.get("preview_url") else None
-    )
+    if draft.get("preview_url"):
+        tunnel = await preview_base(settings, session)
+        draft["preview_url"] = preview_public_url(settings, preview_id_for(lead.id), tunnel.base_url)
+    else:
+        draft["preview_url"] = None
     assert adapters.renderer is not None
     rendered = await adapters.renderer.render(
         "proposal",

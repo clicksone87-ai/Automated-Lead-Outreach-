@@ -138,6 +138,7 @@ Main switches:
 | `OUTREACH_EMAIL_MODE` | `gmail` | `gmail` (drafts or compose links from `GMAIL_SENDER`) or `provider` (`EMAIL_PROVIDER`: Mailpit / Resend) |
 | `GMAIL_APP_PASSWORD` / `GMAIL_DELIVERY` | empty / `draft` | with an App Password: `draft` = IMAP draft with attachments, `send` = SMTP (587 STARTTLS, falls back to 465 SSL); without: compose links |
 | `PUBLIC_PREVIEW_BASE_URL` | empty | tunnel hostname of the preview-only port; empty = screenshots only, no preview link |
+| `CLOUDFLARE_TUNNEL_TOKEN` | empty | named tunnel token for the `tunnel` service; empty = quick tunnel with a changing `trycloudflare.com` address |
 | `PUBLIC_API_BASE_URL` | empty | public API base for one-click unsubscribe; empty = mailto unsubscribe only |
 | `EMAIL_VERIFICATION_PROVIDER` | `zerobounce` | ZeroBounce within `ZEROBOUNCE_MONTHLY_CAP`, local syntax + MX check as fallback |
 | `MONTHLY_BUDGET_USD` / `DAILY_BUDGET_USD` | `0` | paid spend caps; `0` means no paid call can run |
@@ -224,20 +225,36 @@ Port `8090` (bound to 127.0.0.1 like every other port) serves only the static pr
 There are no directory listings, dotfiles are hidden, only GET and HEAD are allowed, every
 response is `noindex` with security headers, and anything else returns 404.
 
-1. Start a tunnel to that port only:
+The `tunnel` service in `docker-compose.yml` (official `cloudflare/cloudflared` image) runs the
+tunnel for you and points only at `http://caddy:8090`. It publishes no ports. Which kind runs
+depends on `CLOUDFLARE_TUNNEL_TOKEN` in `.env`:
 
-   ```bash
-   # quick tunnel, prints a random https://<name>.trycloudflare.com hostname
-   cloudflared tunnel --url http://127.0.0.1:8090
-   # or a named tunnel on your own hostname
-   cloudflared tunnel create leads-previews
-   cloudflared tunnel route dns leads-previews previews.example.com
-   cloudflared tunnel run --url http://127.0.0.1:8090 leads-previews
-   ```
+| `CLOUDFLARE_TUNNEL_TOKEN` | Tunnel | Preview links in new emails |
+|---|---|---|
+| empty (default) | quick tunnel on a random `https://<name>.trycloudflare.com` | the api reads the current address from cloudflared's metrics (`TUNNEL_METRICS_URL`) for each new email. **It changes when the tunnel restarts; links in older emails stop working** (the screenshots stay attached). Settings → Preview links shows the address and this note. |
+| set | named tunnel on your own hostname | `PUBLIC_PREVIEW_BASE_URL` (the hostname you set up below). Stable: old links keep working. |
 
-2. Set `PUBLIC_PREVIEW_BASE_URL=https://<tunnel hostname>` in `.env` and restart `api`,
-   `worker` and `scheduler`. New proposals then link to `<PUBLIC_PREVIEW_BASE_URL>/p/<id>/`;
-   the screenshot is still attached. A `localhost` value is ignored.
+Order: `PUBLIC_PREVIEW_BASE_URL` > quick tunnel > no link. A `localhost` address is never used.
+Start, stop or check it with `docker compose up -d tunnel`, `docker compose stop tunnel` and
+`docker compose logs tunnel`.
+
+1. **Named tunnel, click by click** (needs a domain on Cloudflare):
+   1. Sign in at <https://one.dash.cloudflare.com> → **Networks** → **Tunnels** →
+      **Create a tunnel**.
+   2. Choose **Cloudflared**, name it `leads-previews`, **Save tunnel**.
+   3. On the install page choose **Docker** and copy only the token (the long string after
+      `--token`). Put it in `.env` as `CLOUDFLARE_TUNNEL_TOKEN=<token>`. Never paste it anywhere
+      else; it is passed to the container as `TUNNEL_TOKEN`, never on the command line.
+   4. **Next** → **Public hostname** → **Add a public hostname**: subdomain `preview`, your
+      domain, path empty, **Service type** `HTTP`, **URL** `caddy:8090`. **Save**. Do not add
+      any other hostname or service (never port 8000 or 3000).
+   5. In `.env` set `PUBLIC_PREVIEW_BASE_URL=https://preview.<your domain>`.
+   6. `docker compose up -d tunnel api worker worker-heavy scheduler`. The tunnel shows
+      **Healthy** in the Cloudflare dashboard, and Settings → Preview links shows
+      "Named tunnel" with the hostname.
+2. **Quick tunnel**: leave `CLOUDFLARE_TUNNEL_TOKEN` and `PUBLIC_PREVIEW_BASE_URL` empty and run
+   `docker compose up -d tunnel`. Settings → Preview links shows "Quick tunnel" and its address
+   within a few seconds.
 3. Check that only previews are reachable (locally and again through the tunnel hostname):
 
    ```bash

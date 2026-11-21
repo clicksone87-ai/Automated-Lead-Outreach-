@@ -177,6 +177,24 @@ services:
         limits: { memory: 64m }
     restart: unless-stopped
 
+  # Cloudflare Tunnel to the preview-only Caddy port 8090 (static preview files, nothing else:
+  # never the dashboard or the API). No ports are published; the metrics port (2000) is only
+  # reachable inside the compose network, where the api reads the quick tunnel's address.
+  # CLOUDFLARE_TUNNEL_TOKEN set   -> named tunnel ("run"; token from TUNNEL_TOKEN, never on the
+  #                                  command line), public hostname in PUBLIC_PREVIEW_BASE_URL.
+  # CLOUDFLARE_TUNNEL_TOKEN empty -> quick tunnel on a random https://*.trycloudflare.com address.
+  tunnel:
+    image: cloudflare/cloudflared:2026.10.7
+    command: tunnel --no-autoupdate --metrics 0.0.0.0:2000 --url http://caddy:8090 ${CLOUDFLARE_TUNNEL_TOKEN:+run}
+    environment:
+      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:-}
+    depends_on:
+      - caddy
+    deploy:
+      resources:
+        limits: { memory: 128m }
+    restart: unless-stopped
+
 volumes:
   pgdata:
   redisdata:

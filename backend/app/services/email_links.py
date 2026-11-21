@@ -60,9 +60,12 @@ def preview_local_url(preview_id: str) -> str:
     return f"http://{preview_id}.preview.localhost:{LOCAL_PREVIEW_PORT}/"
 
 
-def preview_public_url(settings: Settings, preview_id: str) -> str | None:
-    """`<PUBLIC_PREVIEW_BASE_URL>/p/<id>/` (the preview-only Caddy port behind a tunnel)."""
-    base = public_base(settings.public_preview_base_url)
+def preview_public_url(
+    settings: Settings, preview_id: str, base_url: str | None = None
+) -> str | None:
+    """`<base>/p/<id>/` (the preview-only Caddy port behind a tunnel). The base is the active
+    tunnel address when given (see `tunnel.preview_base`), else PUBLIC_PREVIEW_BASE_URL."""
+    base = public_base(base_url) or public_base(settings.public_preview_base_url)
     return f"{base}/p/{preview_id}/" if base else None
 
 

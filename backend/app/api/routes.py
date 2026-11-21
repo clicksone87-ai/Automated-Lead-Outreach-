@@ -42,8 +42,17 @@ from app.schemas import (
     SourceOut,
     SourcePatch,
     TimingsOut,
+    TunnelOut,
 )
-from app.services import admin, manual_runs, platforms, queries, runtime_settings, timings
+from app.services import (
+    admin,
+    manual_runs,
+    platforms,
+    queries,
+    runtime_settings,
+    timings,
+    tunnel,
+)
 
 router = APIRouter(prefix="/api")
 public = APIRouter(prefix="/api")
@@ -235,6 +244,14 @@ async def patch_settings(
     except (ValueError, KeyError) as exc:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(exc)) from exc
     return await queries.settings_view(session, settings, adapters)
+
+
+@router.get("/tunnel", response_model=TunnelOut)
+async def tunnel_status(session: SessionDep, settings: SettingsDep) -> TunnelOut:
+    """The address new emails use for preview links (never a local one)."""
+    status_ = await tunnel.preview_base(settings, session)
+    await session.commit()
+    return TunnelOut(mode=status_.mode, base_url=status_.base_url, note=status_.note)
 
 
 @router.get("/integrations", response_model=list[IntegrationOut])

@@ -245,6 +245,11 @@ class Settings(BaseSettings):
     # Public URLs
     public_preview_base_url: str = ""
     public_api_base_url: str = ""
+    # Cloudflare Tunnel in front of the preview-only Caddy port: a token = named tunnel with a
+    # stable hostname (PUBLIC_PREVIEW_BASE_URL); none = quick tunnel, read from its metrics.
+    cloudflare_tunnel_token: SecretStr | None = None
+    # cloudflared metrics inside the compose network (.env sets http://tunnel:2000); empty = off
+    tunnel_metrics_url: str = ""
 
     # Initial limits (seeded into the `settings` table)
     monthly_budget_usd: float = Field(default=120.0, ge=0)

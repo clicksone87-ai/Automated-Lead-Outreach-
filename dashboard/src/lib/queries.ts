@@ -22,6 +22,7 @@ export const qk = {
   timings: (days: number) => ["timings", days] as const,
   platforms: (days: number) => ["platforms", days] as const,
   leadCounts: ["lead-counts"] as const,
+  tunnel: ["tunnel"] as const,
 };
 
 export interface LeadFamilyTierCount {
@@ -113,6 +114,11 @@ export function useGallery() {
 
 export function useSettings() {
   return useQuery({ queryKey: qk.settings, queryFn: () => unwrap(api.GET("/api/settings")) });
+}
+
+/** Where new emails point preview links: named tunnel, quick tunnel (address changes on restart) or none. */
+export function useTunnel() {
+  return useQuery({ queryKey: qk.tunnel, queryFn: () => unwrap(api.GET("/api/tunnel")), refetchInterval: 30_000 });
 }
 
 export function useCosts(days = 30) {
