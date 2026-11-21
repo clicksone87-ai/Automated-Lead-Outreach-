@@ -22,6 +22,12 @@ from app.orchestrator.agents import AgentContext
 pytestmark = [pytest.mark.db, pytest.mark.usefixtures("db")]
 
 SITE = "http://old-roofers.example.com/"
+CHALLENGE_403 = (
+    Path(__file__).resolve().parents[1]
+    / "fixtures"
+    / "challenges"
+    / "cloudflare_attention_403.html"
+).read_text(encoding="utf-8")
 HOME = """<html><head><title>Old Roofers</title><script src="/js/jquery-1.4.2.min.js"></script></head>
 <body><table width="800"><tr><td><table><tr><td><a href="/contact">Contact</a></td></tr></table>
 </td></tr></table><table width="600"><tr><td>Menu</td></tr></table><h1>Old Roofers</h1><p>Roof repairs since 1990. Copyright 2012 Old Roofers.</p>
@@ -118,3 +124,31 @@ async def test_light_audit_never_overwrites_a_full_audit() -> None:
     assert audit.findings == [{"id": "f1", "check": "full_only"}] and audit.screenshots == {
         "desktop": "d.png"
     }
+
+
+async def test_a_bot_check_page_is_never_audited_as_broken() -> None:
+    """A Cloudflare challenge answered for the home page: no findings, site "protected"."""
+    page = CHALLENGE_403
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/robots.txt":
+            return httpx.Response(200, text="User-agent: *\nAllow: /\n")
+        return httpx.Response(403, text=page, headers={"content-type": "text/html"})
+
+    settings = Settings(_env_file=None, demo_mode=True, data_dir=Path("./.test-data"))  # type: ignore[call-arg]
+    adapters = build_adapters(settings)
+    adapters.fetcher = SafeFetcher(
+        "TestBot/1.0", transport=httpx.MockTransport(handler), min_interval_s=0
+    )
+    lead_id = await _lead()
+    async with session_scope() as s:
+        outcome = await runs.execute(
+            AgentContext(s, adapters, settings), LightAuditAgent(lambda: None), lead_id
+        )
+    assert outcome.proceed and "bot check" in outcome.reason
+    async with session_scope() as s:
+        lead = await s.get(Lead, lead_id)
+        assert lead is not None
+        biz = await s.get(Business, lead.business_id)
+        assert biz is not None and biz.site_status == "protected"
+        assert (await s.execute(select(Audit).where(Audit.lead_id == lead_id))).first() is None

@@ -58,15 +58,25 @@ TLDS_BY_COUNTRY = {
 
 _CHALLENGE = re.compile(
     r"(just a moment\.\.\.|attention required! \| cloudflare|cf-chl|cf_chl_|challenge-platform|"
-    r"captcha|are you a robot|access denied|ddos protection)",
+    r"captcha|are you a robot|access denied|ddos protection|sucuri website firewall|"
+    r"incapsula incident id|_incapsula_resource|captcha-delivery\.com|px-captcha|"
+    r"aws-waf-token|awswaf|request unsuccessful\. incapsula|reference #\d+\.[0-9a-f]+)",
     re.I,
 )
 # On a normal 200 page only unambiguous challenge markers count (contact forms use reCAPTCHA).
 _CHALLENGE_200 = re.compile(
     r"(<title>\s*just a moment\.\.\.|attention required! \| cloudflare|cf_chl_|"
-    r"/cdn-cgi/challenge-platform)",
+    r"/cdn-cgi/challenge-platform|sucuri website firewall|_incapsula_resource|"
+    r"captcha-delivery\.com|px-captcha|aws-waf-token)",
     re.I,
 )
+#: Answers a bot gets from a site that blocks it (999 = LinkedIn): unknown, never "broken".
+BOT_BLOCKED_STATUSES = frozenset({401, 403, 429, 999})
+
+
+def link_is_broken(status: int | None) -> bool:
+    """A checked link counts as broken only when it really fails, not when it blocks bots."""
+    return status is None or (status >= 400 and status not in BOT_BLOCKED_STATUSES)
 
 
 @dataclass(slots=True)

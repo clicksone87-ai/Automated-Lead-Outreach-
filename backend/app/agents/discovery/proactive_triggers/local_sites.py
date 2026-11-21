@@ -653,15 +653,18 @@ class LocalSitesSource:
         pages = range(1, max(1, int(ctx.config.get("pages", 2))) + 1)
         res: list[tuple[str, str, int]] = []
         for page in pages:
+            per_country: list[list[tuple[str, str, int]]] = []
             for c in countries:
                 lang = COUNTRY_DEFAULT_LANGUAGE.get(c, "en")
                 if industry == "home_services":
                     trades = TRADE_KEYWORDS_BY_LANG.get(lang, TRADE_KEYWORDS_BY_LANG["en"])
                 else:
                     trades = industry_keywords(industry)[:8]
-                for city in CITIES[c]:
-                    for t in trades:
-                        res.append((f"{t} {city}", c, page))
+                per_country.append([(f"{t} {city}", c, page) for city in CITIES[c] for t in trades])
+            # Countries take turns (rotating country fastest), so every market is searched
+            # within a few runs instead of after every query of the first country.
+            for i in range(max((len(q) for q in per_country), default=0)):
+                res += [q[i] for q in per_country if i < len(q)]
         return res
 
     @staticmethod

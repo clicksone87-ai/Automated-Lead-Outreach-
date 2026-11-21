@@ -1,4 +1,4 @@
-"""Command line: python -m app.cli {seed|run-cycle|run-source KEY|run-lead ID|backup|check-providers|account-status|purge-demo|clean-leads [--dry-run]|map-not-useful|geonames-refresh|osm-sweep [N]}."""
+"""Command line: python -m app.cli {seed|run-cycle|run-source KEY|run-lead ID|backup|check-providers|account-status|purge-demo|clean-leads [--dry-run]|map-not-useful|reopen-markets [--dry-run]|geonames-refresh|osm-sweep [N]}."""
 
 from __future__ import annotations
 
@@ -204,6 +204,25 @@ async def _clean_leads(dry_run: bool) -> dict[str, object]:
     return {"dry_run": dry_run, **result.as_dict()}
 
 
+async def _reopen_markets(dry_run: bool) -> dict[str, object]:
+    """Open leads parked under the old target-country rule and send them to the fast lane."""
+    from app.orchestrator import lanes  # noqa: PLC0415
+    from app.services.reopen_markets import reopen_parked_markets  # noqa: PLC0415
+
+    async with session_scope() as session:
+        ids = await reopen_parked_markets(session, get_settings(), dry_run=dry_run)
+        countries = sorted(
+            {
+                str(c)
+                for (c,) in (
+                    await session.execute(select(Lead.country).where(Lead.id.in_(ids)))
+                ).all()
+            }
+        )
+    queued = 0 if dry_run else await lanes.enqueue_fast(ids)
+    return {"dry_run": dry_run, "reopened": len(ids), "countries": countries, "queued": queued}
+
+
 async def _map_not_useful() -> dict[str, object]:
     """Move leads stopped under the old never-useful statuses into "Not useful" (idempotent)."""
     async with session_scope() as session:
@@ -229,6 +248,7 @@ def main(argv: list[str] | None = None) -> int:
             "osm-sweep",
             "clean-leads",
             "map-not-useful",
+            "reopen-markets",
         ],
     )
     parser.add_argument(
@@ -237,7 +257,9 @@ def main(argv: list[str] | None = None) -> int:
         help="source key (run-source), lead id (run-lead) or number of cities (osm-sweep)",
     )
     parser.add_argument(
-        "--dry-run", action="store_true", help="clean-leads: count the leads, change nothing"
+        "--dry-run",
+        action="store_true",
+        help="clean-leads / reopen-markets: count the leads, change nothing",
     )
     args = parser.parse_args(argv)
     if args.command in ("run-source", "run-lead") and not args.target:
@@ -252,6 +274,8 @@ def main(argv: list[str] | None = None) -> int:
         runner = lambda: _osm_sweep(int(args.target) if args.target else None)  # noqa: E731
     elif args.command == "clean-leads":
         runner = lambda: _clean_leads(args.dry_run)  # noqa: E731
+    elif args.command == "reopen-markets":
+        runner = lambda: _reopen_markets(args.dry_run)  # noqa: E731
     else:
         runner = {
             "seed": _seed,

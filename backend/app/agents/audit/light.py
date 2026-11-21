@@ -21,14 +21,17 @@ from app.adapters.base import AdapterUnavailableError
 from app.adapters.fetcher import FetchError, RobotsDisallowedError
 from app.adapters.google import PageSpeedResult
 from app.agents.audit import checks
-from app.agents.audit.agent import AuditAgent
+from app.agents.audit.agent import AuditAgent, skip_bot_check
 from app.agents.audit.report import (
     before_after,
     bind_evidence,
     overall_scores,
     summarize_for_storage,
 )
-from app.agents.discovery.proactive_triggers.signals import outdated_signals
+from app.agents.discovery.proactive_triggers.signals import (
+    link_is_broken,
+    outdated_signals,
+)
 from app.db.models import Audit, Brief, Business, EvidenceKind, Lead, LeadStatus
 from app.db.session import session_scope
 from app.orchestrator.agents import AgentContext, AgentOutcome, register
@@ -119,6 +122,9 @@ class LightAuditAgent(AuditAgent):
             outcome = await self._unreachable(ctx, lead, business, url=url, exc=exc, keep=keep)
             await self._set_depth(ctx, lead.id)
             return outcome
+        if (skipped := skip_bot_check(page, business)) is not None:
+            await self._set_depth(ctx, lead.id)
+            return skipped
         await keep("html", EvidenceKind.PAGE, url=page.final_url, content=page.content,
                    file_ext="html", data={"status": page.status_code})  # fmt: skip
         await keep("headers", EvidenceKind.METRIC, url=page.final_url,
@@ -148,7 +154,7 @@ class LightAuditAgent(AuditAgent):
             drafts += checks.performance_findings(speed.scores, speed.metrics)
         if targets:
             broken = [{"url": t, "status": st} for t, st in zip(targets, statuses, strict=True)
-                      if st is None or st >= 400]  # fmt: skip
+                      if link_is_broken(st)]  # fmt: skip
             await keep("links", EvidenceKind.METRIC, url=page.final_url,
                        data={"checked": len(targets), "broken": broken})  # fmt: skip
             if broken:

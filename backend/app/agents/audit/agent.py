@@ -33,6 +33,7 @@ from app.agents.audit.report import (
     summarize_for_storage,
 )
 from app.agents.audit.schemas import Competitor, DesignCritique
+from app.agents.discovery.proactive_triggers.signals import classify_site, link_is_broken
 from app.db.models import Audit, Brief, Business, EvidenceKind, Lead, LeadStatus
 from app.orchestrator.agents import AgentContext, AgentOutcome, register
 from app.orchestrator.runs import TransientAgentError
@@ -100,6 +101,17 @@ async def run_local_lighthouse(url: str) -> PageSpeedResult | None:
     return parse_pagespeed(url, "mobile", {"lighthouseResult": json.loads(out)})
 
 
+def skip_bot_check(page: Any, business: Business) -> AgentOutcome | None:
+    """A bot check or access-denied page is not the site: never "broken", and no findings are
+    drawn from it. Returns the outcome that skips the audit, or None for a real page."""
+    if classify_site(page.status_code, page.text, page.final_url).status != "protected":
+        return None
+    business.site_status, business.site_checked_at = "protected", datetime.now(UTC)
+    return AgentOutcome(
+        True, None, f"audit skipped: the site answers with a bot check (HTTP {page.status_code})"
+    )
+
+
 class AuditAgent:
     name: ClassVar[str] = "audit"
     expensive: ClassVar[bool] = True
@@ -111,7 +123,7 @@ class AuditAgent:
     ) -> None:
         self._browser_factory = browser_factory or (lambda: GuardedBrowser(fulfill=fixtures))
 
-    async def run(self, ctx: AgentContext, lead_id: uuid.UUID) -> AgentOutcome:
+    async def run(self, ctx: AgentContext, lead_id: uuid.UUID) -> AgentOutcome:  # noqa: PLR0915 - one linear audit
         s = ctx.session
         lead = await s.get(Lead, lead_id)
         brief_row = await s.get(Brief, lead_id)
@@ -155,6 +167,8 @@ class AuditAgent:
             return AgentOutcome(True, None, "audit skipped: robots.txt disallows crawling")
         except FetchError as exc:
             return await self._unreachable(ctx, lead, business, url=url, exc=exc, keep=keep)
+        if (skipped := skip_bot_check(page, business)) is not None:
+            return skipped
         await keep(
             "html",
             EvidenceKind.PAGE,
@@ -452,7 +466,7 @@ class AuditAgent:
         broken = [
             {"url": t, "status": st}
             for t, st in zip(targets, statuses, strict=True)
-            if st is None or st >= 400
+            if link_is_broken(st)
         ]
         await keep(
             "links", EvidenceKind.METRIC, url=url, data={"checked": len(targets), "broken": broken}
