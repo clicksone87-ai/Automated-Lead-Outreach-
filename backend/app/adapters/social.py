@@ -60,6 +60,17 @@ class SocialProviderError(Exception):
     pass
 
 
+class SocialOutOfCreditsError(SocialProviderError):
+    """The provider's own balance is used up (HTTP 402 or its reported balance): not a fault,
+    nothing to retry until it is topped up or resets."""
+
+
+def _out_of_credits(exc: Exception) -> bool:
+    return isinstance(exc, SocialOutOfCreditsError) or (
+        isinstance(exc, quota.FreeQuotaExceededError) and str(exc.scope).endswith(":live")
+    )
+
+
 def parse_time(value: Any) -> datetime | None:
     """Unix seconds (int or digit string), ISO 8601, or X's RFC 2822-like dates."""
     if value in (None, ""):
@@ -124,6 +135,9 @@ class _Provider:
         resp = await self._client.get(url, params=params, headers=headers)
         if resp.status_code == 404:
             return {}  # "no posts found" (not charged by the providers)
+        if resp.status_code == 402:  # payment required: the credits are used up
+            await quota.save_balance(self.name, remaining=0, note="HTTP 402: out of credits")
+            raise SocialOutOfCreditsError(f"{self.name}: out of credits (HTTP 402)")
         if resp.status_code >= 400:
             raise SocialProviderError(f"{self.name} HTTP {resp.status_code}: {resp.text[:160]}")
         body = resp.json()
@@ -376,6 +390,7 @@ class SocialRouter:
         self, session: AsyncSession, platform: str, query: str, *, agent: str
     ) -> list[SocialPost]:
         last: Exception | None = None
+        out_of_credits: list[str] = []
         for name in PLATFORM_ORDER.get(platform, ()):
             provider = self.providers.get(name)
             if provider is None:
@@ -384,9 +399,17 @@ class SocialRouter:
                 async with session.begin_nested():
                     return await provider.search(session, platform, query, agent=agent)
             except (SocialProviderError, BudgetExceededError, httpx.HTTPError, ValueError) as exc:
+                if _out_of_credits(exc):
+                    logger.info("social %s: %s is out of credits; trying the next", platform, name)
+                    out_of_credits.append(name)
+                    continue
                 logger.warning("social %s via %s failed (%s); trying the next", platform, name, exc)
                 await quota.record_provider_error(name, f"{type(exc).__name__}: {exc}")
                 last = exc
         if last is not None:
             raise SocialProviderError(f"every provider failed for {platform}: {last}")
+        if out_of_credits:
+            raise SocialOutOfCreditsError(
+                f"{platform}: out of credits ({', '.join(out_of_credits)})"
+            )
         return []

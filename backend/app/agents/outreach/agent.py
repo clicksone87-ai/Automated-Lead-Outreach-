@@ -13,6 +13,7 @@ from typing import ClassVar
 
 from sqlalchemy import select
 
+from app.config import SENDER_HOLD
 from app.db.models import (
     ApprovalStatus,
     Business,
@@ -78,6 +79,10 @@ class OutreachAgent:
                 return AgentOutcome(
                     False, LeadStatus.APPROVED, f"send limit reached — will retry: {first.reason}"
                 )
+            if first.check == "sender_identity":
+                # Held, not failed: the draft is resumed by the draft sweep once real sender
+                # details are set (no Gmail draft and no send while they are placeholders).
+                return AgentOutcome(False, LeadStatus.APPROVED, SENDER_HOLD)
             return AgentOutcome(
                 False, status or LeadStatus.NEEDS_REVIEW, f"policy blocked sending: {first.reason}"
             )

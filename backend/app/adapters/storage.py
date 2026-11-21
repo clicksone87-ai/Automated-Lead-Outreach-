@@ -52,3 +52,11 @@ class LocalStorage:
 
     def exists(self, rel_path: str) -> bool:
         return self.absolute(rel_path).exists()
+
+    def delete(self, rel_path: str) -> bool:
+        """Remove a stored file; False when it was already gone."""
+        path = self.absolute(rel_path)
+        if not path.is_file():
+            return False
+        path.unlink()
+        return True

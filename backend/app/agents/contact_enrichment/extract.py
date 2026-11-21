@@ -41,6 +41,28 @@ IGNORED_DOMAINS = (
     "test.com",
 )
 ASSET_SUFFIX = re.compile(r"\.(png|jpe?g|gif|svg|webp|css|js)$", re.I)
+# Addresses that never reach a buyer. A publisher's subscription or newsletter inbox also means
+# the site is a newspaper/magazine, not a prospect (e.g. premiumsubs@ on a news site).
+PUBLISHER_LOCALPARTS = frozenset({
+    "premiumsubs", "subs", "subscriptions", "subscription", "subscribe", "subscribers",
+    "newsletter", "newsletters", "digitalsubs", "printsubs", "readers", "readerservices",
+})  # fmt: skip
+NO_REPLY_LOCALPARTS = frozenset({
+    "noreply", "no-reply", "no_reply", "donotreply", "do-not-reply", "do_not_reply",
+    "unsubscribe", "mailer-daemon", "postmaster", "bounce", "bounces",
+})  # fmt: skip
+
+
+def is_publisher_inbox(email: str) -> bool:
+    """A subscription/newsletter inbox: the site is a publisher, never a prospect."""
+    return email.partition("@")[0].strip().lower() in PUBLISHER_LOCALPARTS
+
+
+def is_unreachable_inbox(email: str) -> bool:
+    """An address no person reads (no-reply and similar): never used as a contact."""
+    return email.partition("@")[0].strip().lower() in NO_REPLY_LOCALPARTS
+
+
 ROLE_LOCALPARTS = (
     "info",
     "contact",

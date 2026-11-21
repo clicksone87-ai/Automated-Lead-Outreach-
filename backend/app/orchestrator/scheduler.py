@@ -15,7 +15,7 @@ from app.adapters.registry import get_adapters
 from app.agents.discovery.runner import ensure_source_rows
 from app.agents.discovery.sources import SOURCES
 from app.agents.discovery.sources.reddit import sync_deletions
-from app.config import get_settings, integration_status
+from app.config import get_settings, integration_status, sender_placeholders
 from app.db.models import Source
 from app.db.session import session_scope
 from app.learning.report import run_weekly
@@ -29,6 +29,7 @@ from app.orchestrator.queue import (
     redis_settings,
 )
 from app.services import backup, cache, outreach_jobs
+from app.services.reddit_retention import expire_reddit_text
 
 logger = logging.getLogger(__name__)
 
@@ -80,9 +81,12 @@ async def fast_sweep(ctx: dict[str, Any]) -> int:
 
 
 async def draft_sweep(ctx: dict[str, Any]) -> int:
-    """Resume reachable leads with a known need that stopped before their draft."""
+    """Resume reachable leads with a known need that stopped before their draft, and approved
+    emails that were held because the sender identity was still a placeholder."""
     async with session_scope() as session:
         due = await lanes.due_for_drafts(session)
+        if not sender_placeholders(get_settings()):
+            due += [lid for lid in await lanes.held_for_sender(session) if lid not in due]
     return await lanes.enqueue_drafts(due)
 
 
@@ -102,10 +106,12 @@ async def heavy_picker(ctx: dict[str, Any]) -> int:
 
 
 async def reddit_deletion_sync(ctx: dict[str, Any]) -> int:
-    """Delete stored Reddit posts that were deleted on Reddit (official API, when approved)."""
+    """Remove Reddit post text 30 days after discovery (no credits spent), and posts deleted on
+    Reddit sooner when the official API is approved."""
     s = get_settings()
     removed = 0
     async with session_scope() as session:
+        removed += await expire_reddit_text(session, get_adapters().storage)
         if integration_status(s)["reddit"].configured:
             with contextlib.suppress(AdapterUnavailableError):
                 removed += await sync_deletions(session, s)

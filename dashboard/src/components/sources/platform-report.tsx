@@ -52,6 +52,11 @@ function Row({ p, max, days, recentHours }: { p: Stat; max: number; days: number
       <div className="flex items-center gap-2">
         <span className="font-medium">{p.label}</span>
         {!p.enabled && <StatusPill tone="neutral" dot={false}>off</StatusPill>}
+        {p.out_of_credits && (
+          <span title={`No credits left (${p.out_of_credits_providers.join(", ")}, real balance). Not topped up: searches resume when credits are added.`}>
+            <StatusPill tone="warning" dot={false}>out of credits</StatusPill>
+          </span>
+        )}
         {p.failed_runs > 0 && (
           <span title={`${p.failed_runs} failed run(s)`} className="text-warning-soft-foreground">
             <AlertTriangle className="size-3.5" aria-label={`${p.failed_runs} failed runs`} />

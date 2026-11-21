@@ -47,8 +47,8 @@ pytestmark = [pytest.mark.db, pytest.mark.usefixtures("db")]
 
 
 def _settings(tmp: Path) -> Settings:
-    return Settings(_env_file=None, demo_mode=True, data_dir=tmp, sender_name="Sam", sender_business_name="Test Agency",
-                    sender_postal_address="1 Test Street", portfolio_url="https://example.com")  # type: ignore[call-arg]  # fmt: skip
+    return Settings(_env_file=None, demo_mode=True, data_dir=tmp, sender_name="Sam", sender_business_name="Northwind Studio",
+                    sender_postal_address="1 Test Street", portfolio_url="https://northwind.studio")  # type: ignore[call-arg]  # fmt: skip
 
 
 class SandboxEmail:
@@ -159,7 +159,7 @@ async def test_proposal_claims_map_to_evidence_and_wait_for_approval(tmp_path: P
         "preview_pdf",
         "audit_pdf",
     }
-    assert "Test Agency" in p.body_text and "1 Test Street" in p.body_text
+    assert "Northwind Studio" in p.body_text and "1 Test Street" in p.body_text
     # Local mode (no PUBLIC_API_BASE_URL): recipients cannot open localhost, so the footer
     # offers the reply-based unsubscribe instead of the one-click page.
     assert "mailto:replies@test-agency.local?subject=unsubscribe" in p.body_text

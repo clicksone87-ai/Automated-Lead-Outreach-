@@ -126,8 +126,8 @@ class Mailpit:
 
 async def test_one_lead_through_the_whole_pipeline(tmp_path: Path) -> None:
     settings = Settings(_env_file=None, demo_mode=True, data_dir=tmp_path, sender_name="Sam",  # type: ignore[call-arg]
-                        sender_business_name="Test Agency", sender_postal_address="1 Test St",
-                        portfolio_url="https://example.com")  # fmt: skip
+                        sender_business_name="Northwind Studio", sender_postal_address="1 Test St",
+                        portfolio_url="https://northwind.studio")  # fmt: skip
     adapters = build_adapters(settings)
     adapters.fetcher = _fetcher()
     mailpit = Mailpit()
@@ -201,8 +201,8 @@ async def test_one_lead_through_the_whole_pipeline(tmp_path: Path) -> None:
 async def test_fast_lane_drafts_then_heavy_lane_redrafts_with_assets(tmp_path: Path) -> None:
     """V2 speed split: fast lane drafts without assets; heavy lane builds them and redrafts."""
     settings = Settings(_env_file=None, demo_mode=True, data_dir=tmp_path, sender_name="Sam",  # type: ignore[call-arg]
-                        sender_business_name="Test Agency", sender_postal_address="1 Test St",
-                        portfolio_url="https://example.com")  # fmt: skip
+                        sender_business_name="Northwind Studio", sender_postal_address="1 Test St",
+                        portfolio_url="https://northwind.studio")  # fmt: skip
     adapters = build_adapters(settings)
     adapters.fetcher = _fetcher()
     adapters.email = Mailpit()

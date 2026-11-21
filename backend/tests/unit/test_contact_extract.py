@@ -79,3 +79,21 @@ def test_email_ranking_prefers_own_domain_role_addresses() -> None:
         "jane@gmail.com",
         "x@other.com",
     ]
+
+
+def test_publisher_and_no_reply_inboxes() -> None:
+    from app.agents.contact_enrichment.extract import (  # noqa: PLC0415
+        is_publisher_inbox,
+        is_unreachable_inbox,
+    )
+
+    for email in (
+        "premiumsubs@liverpoolecho.co.uk",
+        "Subscriptions@news.example",
+        "newsletter@x.io",
+    ):
+        assert is_publisher_inbox(email)
+    for email in ("noreply@shop.io", "no-reply@shop.io", "DoNotReply@shop.io"):
+        assert is_unreachable_inbox(email) and not is_publisher_inbox(email)
+    for email in ("info@acme-plumbing.com", "owner@riverside-co.com", "subsea@marine.co"):
+        assert not is_publisher_inbox(email) and not is_unreachable_inbox(email)

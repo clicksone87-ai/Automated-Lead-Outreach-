@@ -286,6 +286,8 @@ export interface GmailOutboxItem {
 export interface GmailOutbox {
   mode: string;
   sender: string;
+  /** Sender fields still a placeholder: while any is left, no Gmail draft is made. */
+  sender_identity_missing: string[];
   items: GmailOutboxItem[];
 }
 

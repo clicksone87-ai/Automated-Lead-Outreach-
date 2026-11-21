@@ -335,6 +335,8 @@ class SettingsOut(BaseModel):
     country_rules: dict[str, Any]
     pricing: list[dict[str, Any]]
     sender_identity: dict[str, str]
+    #: sender fields still empty or a placeholder; while any is left no Gmail draft is made
+    sender_identity_missing: list[str] = []
     app_mode: str
     demo_mode: bool
 
@@ -431,6 +433,9 @@ class PlatformStat(BaseModel):
     """Leads per social platform (V2 Social sources: leads-per-platform reporting)."""
 
     platform: str
+    #: every configured provider for this platform reports no credits left (real balance)
+    out_of_credits: bool = False
+    out_of_credits_providers: list[str] = []
     label: str
     sources: list[str]
     enabled: bool

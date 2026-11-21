@@ -4,6 +4,7 @@ import { Check, ExternalLink, KeyRound, Lock, ShieldCheck, X } from "lucide-reac
 import { useEffect, useMemo, useState } from "react";
 import { ConfirmDialog } from "@/components/common/confirm-dialog";
 import { PageHeader } from "@/components/common/page-header";
+import { SenderIdentityBanner } from "@/components/common/sender-banner";
 import { AutonomyControls } from "@/components/outreach/autonomy-controls";
 import { Panel, PanelHeader } from "@/components/common/panel";
 import { ErrorState, RowsSkeleton } from "@/components/common/states";
@@ -363,6 +364,7 @@ function SettingsView({ data }: { data: SettingsOut }) {
         </Section>
 
         <Section id="sender" title="Sender identity" description="Shown in every email (business name, postal address, portfolio, unsubscribe). Set in .env.">
+          <SenderIdentityBanner missing={data.sender_identity_missing} />
           <dl className="grid gap-4 sm:grid-cols-2">
             {Object.entries(data.sender_identity).map(([k, v]) => (
               <div key={k}>

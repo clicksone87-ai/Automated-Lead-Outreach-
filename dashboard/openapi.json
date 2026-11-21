@@ -5700,6 +5700,19 @@
       "type": "string",
       "title": "Platform"
      },
+     "out_of_credits": {
+      "type": "boolean",
+      "title": "Out Of Credits",
+      "default": false
+     },
+     "out_of_credits_providers": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array",
+      "title": "Out Of Credits Providers",
+      "default": []
+     },
      "label": {
       "type": "string",
       "title": "Label"
@@ -6164,6 +6177,14 @@
       },
       "type": "object",
       "title": "Sender Identity"
+     },
+     "sender_identity_missing": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array",
+      "title": "Sender Identity Missing",
+      "default": []
      },
      "app_mode": {
       "type": "string",

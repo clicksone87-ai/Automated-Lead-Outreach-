@@ -14,7 +14,7 @@ from typing import Any
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.config import Settings, get_settings, integration_status
+from app.config import Settings, get_settings, sender_placeholders
 from app.db.models import (
     Business,
     DeliveryStatus,
@@ -305,13 +305,13 @@ class PolicyEngine:
         return await self._log(result, action=action, lead_id=lead.id)
 
     async def check_sender_identity(self, *, action: str, lead_id: uuid.UUID) -> PolicyResult:
-        configured = integration_status(self.settings)["sender_identity"].configured
+        missing = sender_placeholders(self.settings)
         result = PolicyResult(
             "sender_identity",
-            configured,
+            not missing,
             "sender identity configured"
-            if configured
-            else "sender name/business/postal address/portfolio missing",
+            if not missing
+            else f"sender identity missing: {', '.join(missing)} still empty or a placeholder",
         )
         return await self._log(result, action=action, lead_id=lead_id)
 

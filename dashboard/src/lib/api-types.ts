@@ -1683,6 +1683,16 @@ export interface components {
         PlatformStat: {
             /** Platform */
             platform: string;
+            /**
+             * Out Of Credits
+             * @default false
+             */
+            out_of_credits: boolean;
+            /**
+             * Out Of Credits Providers
+             * @default []
+             */
+            out_of_credits_providers: string[];
             /** Label */
             label: string;
             /** Sources */
@@ -1865,6 +1875,11 @@ export interface components {
             sender_identity: {
                 [key: string]: string;
             };
+            /**
+             * Sender Identity Missing
+             * @default []
+             */
+            sender_identity_missing: string[];
             /** App Mode */
             app_mode: string;
             /** Demo Mode */

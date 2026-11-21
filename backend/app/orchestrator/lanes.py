@@ -765,6 +765,19 @@ async def due_for_drafts(
     return due[:limit]
 
 
+async def held_for_sender(session: AsyncSession, *, limit: int = 50) -> list[uuid.UUID]:
+    """Approved leads whose Gmail draft waits for a real sender identity."""
+    from app.config import SENDER_HOLD  # noqa: PLC0415
+
+    rows = await session.execute(
+        select(Lead.id)
+        .where(Lead.status == LeadStatus.APPROVED, Lead.status_reason == SENDER_HOLD)
+        .order_by(Lead.updated_at)
+        .limit(limit)
+    )
+    return list(rows.scalars())
+
+
 async def enqueue_drafts(lead_ids: Sequence[uuid.UUID]) -> int:
     """Resume each lead (fast steps only; finished ones are skipped, so it goes on to the
     proposal). Heavy work never runs inline here."""

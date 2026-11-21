@@ -24,6 +24,8 @@ from app.agents.contact_enrichment.extract import (
     candidate_pages,
     extract_contact_forms,
     extract_emails,
+    is_publisher_inbox,
+    is_unreachable_inbox,
     rank_email,
 )
 from app.agents.scout.client import ScoutClient
@@ -124,6 +126,15 @@ class ContactEnrichmentAgent:
             site_candidates, forms = await self._crawl_site(ctx, lead, business)
             candidates += site_candidates
 
+        publisher = [c.email for c in candidates if is_publisher_inbox(c.email)]
+        if publisher:
+            return stop(
+                lead,
+                NotUsefulReason.LOW_INTENT,
+                f"not a prospect: publisher inbox ({publisher[0]})",
+                {"emails_found": len(candidates)},
+            )
+        candidates = [c for c in candidates if not is_unreachable_inbox(c.email)]
         chosen = await self._verify_best(ctx, lead, business, candidates)
         for form_url, page_url in forms[:1]:
             await self._upsert(

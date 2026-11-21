@@ -341,3 +341,42 @@ async def test_source_drops_fresh_posts_that_ask_for_nothing() -> None:
     assert [lead.source_item_id for lead in leads] == ["tiktok:82"]
     assert ctx.state["stats"]["tiktok"]["relevant"] == 1
     assert ctx.state["seen_by_day"]  # posts seen are kept per platform per day
+
+
+@respx.mock
+async def test_socialcrawl_out_of_credits_is_not_an_error() -> None:
+    """Owner decision (no top-up): X shows as out of credits and the source stays healthy."""
+    from app.services.platforms import platform_report  # noqa: PLC0415
+
+    x = respx.get("https://www.socialcrawl.dev/v1/twitter/search/tweets").mock(
+        return_value=httpx.Response(402, json={"error": "KEY_BUDGET_EXCEEDED"})
+    )
+    settings = _settings(socialcrawl_api_key="sc_k", social_platforms="x")
+    src = SocialProvidersSource()
+    async with session_scope() as s:
+        rs = await runtime_settings.load(s)
+        ctx = SourceContext(s, None, settings, rs, {"platforms_per_run": 1})  # type: ignore[arg-type]
+        assert await src.fetch(ctx) == []
+    assert x.called
+    assert ctx.state["stats"]["x"]["out_of_credits"] is True
+    assert "_degraded" not in ctx.state  # not shown as a failing source
+    async with session_scope() as s:
+        errors = (
+            await s.execute(
+                select(PolicyDecision).where(
+                    PolicyDecision.check == "provider_error", PolicyDecision.action == "socialcrawl"
+                )
+            )
+        ).all()
+        assert errors == []  # running out of credits is not a provider error
+
+    # The real balance (0, stored from the 402) marks X as out of credits on the Sources page.
+    from unittest.mock import patch  # noqa: PLC0415
+
+    with patch("app.services.platforms.get_settings", return_value=settings):
+        async with session_scope() as s:
+            report = await platform_report(s, 7)
+    by = {p.platform: p for p in report.platforms}
+    assert by["x"].out_of_credits and by["x"].out_of_credits_providers == ["socialcrawl"]
+    # YouTube is never served by SocialCrawl (and no other provider is configured here)
+    assert not by["youtube"].out_of_credits

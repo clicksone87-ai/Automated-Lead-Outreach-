@@ -238,3 +238,34 @@ async def test_instagram_bio_route_uses_published_email_and_site() -> None:
         lead = await s.get(Lead, lead_id)
         biz = await s.get(Business, lead.business_id)  # type: ignore[union-attr]
         assert biz.domain == "acme-plumbing.com"  # type: ignore[union-attr]
+
+
+async def test_publisher_inbox_is_never_a_prospect() -> None:
+    """A newspaper's subscriptions inbox (premiumsubs@) means a publisher: Not useful, no draft."""
+    lead_id = await _setup(
+        domain=None, text="Website outdated. Contact premiumsubs@liverpoolecho.co.uk"
+    )
+    verifier = FakeVerifier({"premiumsubs@liverpoolecho.co.uk": VerificationStatus.VALID})
+    out = await _run(lead_id, {}, verifier)
+    assert out.status == LeadStatus.NOT_USEFUL
+    assert "not a prospect: publisher inbox" in out.reason
+    assert verifier.calls == []  # never verified, never stored as a route
+    async with session_scope() as s:
+        lead = await s.get(Lead, lead_id)
+        assert lead is not None and lead.not_useful_reason == "low_intent"
+        assert (await s.execute(select(Contact))).scalars().all() == []
+
+
+async def test_no_reply_address_is_never_used() -> None:
+    lead_id = await _setup(
+        domain=None, text="Need a site. Mail noreply@riverside-co.com or owner@riverside-co.com"
+    )
+    verifier = FakeVerifier(
+        {
+            "noreply@riverside-co.com": VerificationStatus.VALID,
+            "owner@riverside-co.com": VerificationStatus.VALID,
+        }
+    )
+    out = await _run(lead_id, {}, verifier)
+    assert out.status == LeadStatus.CONTACT_FOUND
+    assert verifier.calls == ["owner@riverside-co.com"]

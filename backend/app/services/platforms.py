@@ -9,7 +9,10 @@ from datetime import UTC, datetime, timedelta
 from sqlalchemy import case, func, literal, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.adapters.social import PLATFORM_ORDER
+from app.config import get_settings, integration_status
 from app.db.models import Brief, Lead, RunStatus, Source, SourceRun
+from app.orchestrator import quota
 from app.schemas import PlatformReport, PlatformStat
 from app.services.not_useful_leads import working
 
@@ -44,6 +47,17 @@ _LEAD_KEY = case(
     (Lead.source == S, literal(f"{S}:") + func.split_part(Lead.source_item_id, ":", 2)),
     else_=Lead.source,
 )
+
+
+async def _out_of_credits(session: AsyncSession, platform: str) -> list[str]:
+    """The configured providers for a platform when every one of them has no credits left by its
+    own reported balance; empty when any can still pay (or none is configured or known)."""
+    status = integration_status(get_settings())
+    names = [n for n in PLATFORM_ORDER.get(platform, ()) if n in status and status[n].configured]
+    if not names:
+        return []
+    covers = [await quota.balance_covers_a_call(session, n) for n in names]
+    return names if all(c is False for c in covers) else []
 
 
 async def platform_report(
@@ -106,9 +120,11 @@ async def platform_report(
 
     # The providers source runs several platforms at once; it keeps posts seen per platform
     # per day in its state (see social_providers._count_seen).
-    provider_state = (sources[PROVIDERS_SOURCE].config or {}).get("_state", {}) if (
-        PROVIDERS_SOURCE in sources
-    ) else {}
+    provider_state = (
+        (sources[PROVIDERS_SOURCE].config or {}).get("_state", {})
+        if (PROVIDERS_SOURCE in sources)
+        else {}
+    )
     provider_seen: dict[str, int] = {}
     for d, bucket in (provider_state.get("seen_by_day") or {}).items():
         if d >= day0.date().isoformat() and isinstance(bucket, dict):
@@ -133,6 +149,8 @@ async def platform_report(
             PlatformStat(
                 platform=platform,
                 label=label,
+                out_of_credits=bool(empty := await _out_of_credits(session, platform)),
+                out_of_credits_providers=empty,
                 sources=[x.key for x in rows] or list(ks),
                 enabled=any(s.enabled for s in rows),
                 leads=totals[0],

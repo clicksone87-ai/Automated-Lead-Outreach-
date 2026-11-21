@@ -27,6 +27,7 @@ from app.adapters.social import (
     HikerApi,
     ScrapeCreators,
     SocialCrawl,
+    SocialOutOfCreditsError,
     SocialPost,
     SocialProviderError,
     SocialRouter,
@@ -142,6 +143,11 @@ class SocialProvidersSource:
             query = terms[qi]
             try:
                 posts = await router.search(ctx.session, platform, query, agent="discovery")
+            except SocialOutOfCreditsError as exc:
+                # Not a fault (owner decision: no top-up): the Sources page shows the platform
+                # as out of credits from the provider's real balance; the source stays healthy.
+                stats[platform] = {"out_of_credits": True, "detail": str(exc)[:200], "query": query}
+                continue
             except SocialProviderError as exc:
                 failures.append(str(exc)[:200])
                 continue

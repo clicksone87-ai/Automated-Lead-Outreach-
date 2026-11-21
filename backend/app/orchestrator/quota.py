@@ -278,6 +278,30 @@ async def _check_live_balance(
     raise FreeQuotaExceededError(scope, spent * per, bal.remaining, need)
 
 
+async def balance_covers_a_call(session: AsyncSession, provider: str) -> bool | None:
+    """Can the provider's own reported balance (minus our usage since it was read) pay for one
+    more call? None when no balance is known or it has reset since it was read."""
+    bal = await session.get(ProviderBalance, provider)
+    if bal is None or bal.remaining is None:
+        return None
+    start = _period_start(bal.period, datetime.now(UTC))
+    if start is not None and bal.checked_at < start:
+        return None
+    usd = bal.unit == "usd"
+    col = Cost.credit_usd if usd else Cost.units
+    spent = float(
+        (
+            await session.execute(
+                select(func.coalesce(func.sum(col), 0)).where(
+                    Cost.provider == provider, Cost.created_at >= bal.checked_at
+                )
+            )
+        ).scalar_one()
+    )
+    per = 1.0 if usd else bal.cost_per_call
+    return bal.remaining - spent * per >= (0.01 if usd else per) - 1e-9
+
+
 async def save_balance(
     provider: str, *, remaining: float | None, limit: float | None = None, unit: str = "units",
     period: str = "lifetime", cost_per_call: float = 1.0, note: str | None = None,

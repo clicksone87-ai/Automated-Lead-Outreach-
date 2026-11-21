@@ -2,6 +2,7 @@
 
 import { Check, ExternalLink, Mail, Paperclip, Send } from "lucide-react";
 import { PageHeader } from "@/components/common/page-header";
+import { SenderIdentityBanner } from "@/components/common/sender-banner";
 import { CardsSkeleton, EmptyState, ErrorState } from "@/components/common/states";
 import { StatusPill } from "@/components/common/status-pill";
 import { Button } from "@/components/ui/button";
@@ -110,6 +111,7 @@ export default function GmailOutboxPage() {
         }
         actions={data ? <StatusPill tone={items.length ? "warning" : "success"}>{items.length} waiting</StatusPill> : null}
       />
+      <SenderIdentityBanner missing={data?.sender_identity_missing} />
       {isError ? (
         <ErrorState error={error} onRetry={() => refetch()} />
       ) : isLoading ? (

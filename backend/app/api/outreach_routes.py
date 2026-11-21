@@ -18,6 +18,7 @@ from sqlalchemy.orm import aliased
 
 from app.adapters.gmail import compose_url, draft_url
 from app.api.deps import AdaptersDep, SessionDep, SettingsDep
+from app.config import sender_placeholders
 from app.db.models import (
     ApprovalStatus,
     Business,
@@ -508,7 +509,13 @@ async def gmail_outbox(
             "attachment_actions": (p.draft or {}).get("attachment_report", {}).get("actions", [])
             if m.follow_up_number == 0 else [],
         })  # fmt: skip
-    return {"mode": _gmail_mode(adapters), "sender": settings.gmail_sender, "items": items}
+    return {
+        "mode": _gmail_mode(adapters),
+        "sender": settings.gmail_sender,
+        # while any is left, approved emails wait: no new Gmail draft, nothing sent
+        "sender_identity_missing": sender_placeholders(settings),
+        "items": items,
+    }
 
 
 @router.post("/messages/{message_id}/mark-sent")

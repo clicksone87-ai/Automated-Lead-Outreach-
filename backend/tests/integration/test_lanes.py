@@ -15,7 +15,7 @@ from app.adapters.llm import MockLLM
 from app.adapters.registry import get_adapters
 from app.agents.discovery.runner import ensure_source_rows, run_source
 from app.agents.requirements.batch import BatchClassification
-from app.config import get_settings
+from app.config import SENDER_HOLD, get_settings
 from app.db.models import AgentRun, Lead, LeadStatus, RunStatus, Source
 from app.db.session import session_scope
 from app.orchestrator import lanes
@@ -193,9 +193,13 @@ async def test_continue_lead_after_approval_runs_outreach() -> None:
         lead_id = proposal.lead_id
     state = await lanes.continue_lead(lead_id)
     # Approval lets the lead continue to Outreach, where the policy gate decides: countries may
-    # send worldwide now, so the next check (no sender identity in the test settings) blocks it.
+    # send worldwide now, so the next check (no sender identity in the test settings) holds it:
+    # the lead stays approved and no Gmail draft is made until real sender details are set.
     assert state["completed"][-1] == "outreach"
-    assert state.get("reason", "").startswith("policy blocked sending: sender name")
+    assert state.get("reason", "") == SENDER_HOLD
+    async with session_scope() as s:
+        held = await s.get(Lead, lead_id)
+        assert held is not None and held.status == LeadStatus.APPROVED
     async with session_scope() as s:
         outreach_runs = (
             (

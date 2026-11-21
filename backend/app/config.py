@@ -391,13 +391,39 @@ def _has(value: SecretStr | str | None) -> bool:
     return bool(raw.strip())
 
 
+_PLACEHOLDER_HOSTS = ("example.com", "example.org", "example.net")
+#: status_reason of an approved lead held until the sender identity is real
+SENDER_HOLD = "sender identity missing: waiting for real sender details before any Gmail draft"
+
+
+def sender_placeholders(s: Settings) -> list[str]:
+    """Sender fields that are still empty or a "Test …" / example.com placeholder. While any is
+    left, no Gmail draft is created and nothing is sent (owner decision)."""
+    fields = {
+        "SENDER_NAME": s.sender_name,
+        "SENDER_BUSINESS_NAME": s.sender_business_name,
+        "SENDER_POSTAL_ADDRESS": s.sender_postal_address,
+        "PORTFOLIO_URL": s.portfolio_url,
+    }
+    out: list[str] = []
+    for name, raw in fields.items():
+        value = (raw or "").strip()
+        host = value.lower().split("://", 1)[-1].split("/", 1)[0].split(":", 1)[0]
+        if (
+            not value
+            or value.lower() == "test"
+            or value.lower().startswith("test ")
+            or (name == "PORTFOLIO_URL" and any(host == h or host.endswith("." + h)
+                                                for h in _PLACEHOLDER_HOSTS))
+        ):  # fmt: skip
+            out.append(name)
+    return out
+
+
 def integration_status(s: Settings) -> dict[str, IntegrationStatus]:
     """Every external integration with its current state (Sources page, adapter registry)."""
     llm, search, email = s.llm_provider, s.search_provider, s.email_provider
-    sender_ok = all(
-        _has(v)
-        for v in (s.sender_name, s.sender_business_name, s.sender_postal_address, s.portfolio_url)
-    )
+    sender_ok = not sender_placeholders(s)
     reddit_ok = (
         _has(s.reddit_client_id) and _has(s.reddit_client_secret) and _has(s.reddit_user_agent)
     )

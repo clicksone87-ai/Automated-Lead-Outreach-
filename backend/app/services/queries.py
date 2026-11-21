@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.adapters.registry import Adapters
 from app.agents.discovery.sources import SOURCES
-from app.config import Settings, integration_status
+from app.config import Settings, integration_status, sender_placeholders
 from app.db.models import (
     ActivityEvent,
     AgentRun,
@@ -819,6 +819,7 @@ async def settings_view(
             "portfolio_url": settings.portfolio_url,
             "sending_domain": settings.sending_domain,
         },
+        sender_identity_missing=sender_placeholders(settings),
         app_mode=str(settings.app_mode),
         demo_mode=settings.mocks_allowed,
     )
