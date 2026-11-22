@@ -20,6 +20,7 @@ from app.db.models import (
     DeliveryStatus,
     Lead,
     LeadStatus,
+    Message,
     Proposal,
 )
 from app.orchestrator.agents import AgentContext, AgentOutcome, register
@@ -142,6 +143,36 @@ class OutreachAgent:
         )
         return AgentOutcome(True, LeadStatus.SENT, f"sent to {proposal.to_email}{note}",
                             {"message_id": str(msg.id), "sandbox": msg.sandbox})  # fmt: skip
+
+    async def can_resume(self, ctx: AgentContext, lead_id: uuid.UUID) -> str | bool:
+        """Allow outreach to re-run if it was halted on SENDER_HOLD or NEEDS_REVIEW and has an approved proposal."""
+        from app.config import sender_placeholders  # noqa: PLC0415
+
+        if bool(sender_placeholders(ctx.settings)):
+            return False
+        latest = (
+            await ctx.session.execute(
+                select(Proposal)
+                .where(Proposal.lead_id == lead_id)
+                .order_by(Proposal.version.desc())
+                .limit(1)
+            )
+        ).scalar_one_or_none()
+        if not latest or latest.approval_status != ApprovalStatus.APPROVED or not latest.to_email:
+            return False
+        msg = (
+            await ctx.session.execute(
+                select(Message)
+                .where(
+                    Message.proposal_id == latest.id,
+                    Message.follow_up_number == 0,
+                    Message.delivery_status.in_((DeliveryStatus.DRAFTED, DeliveryStatus.SENT)),
+                )
+            )
+        ).scalar_one_or_none()
+        if msg is not None:
+            return False
+        return "rerun"
 
 
 register(OutreachAgent())

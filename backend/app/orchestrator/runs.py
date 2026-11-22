@@ -49,9 +49,18 @@ async def execute(  # noqa: PLR0915 - linear bookkeeping of one run
             # A step that stopped the pipeline to wait for something (e.g. human approval) may
             # let it continue once that has happened — the agent decides, never the caller.
             resume = getattr(agent, "can_resume", None)
-            if not proceed and resume is not None and await resume(ctx, lead_id):
-                return AgentOutcome(proceed=True, reason="resumed", output=done.output)
-            return AgentOutcome(proceed=proceed, reason="already completed", output=done.output)
+            if not proceed and resume is not None:
+                can_res = await resume(ctx, lead_id)
+                if can_res == "rerun":
+                    force = True
+                elif can_res:
+                    return AgentOutcome(proceed=True, reason="resumed", output=done.output)
+                else:
+                    return AgentOutcome(proceed=proceed, reason="already completed", output=done.output)
+            elif not proceed or done.output.get("proceed") is False:
+                return AgentOutcome(proceed=proceed, reason="already completed", output=done.output)
+            else:
+                return AgentOutcome(proceed=proceed, reason="already completed", output=done.output)
 
     run = AgentRun(
         agent=agent.name,
