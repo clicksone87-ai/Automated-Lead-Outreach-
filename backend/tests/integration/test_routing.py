@@ -32,8 +32,8 @@ from app.orchestrator import lanes, runs
 from app.orchestrator.agents import AgentContext
 
 pytestmark = [pytest.mark.db, pytest.mark.usefixtures("db")]
-
-NOW = datetime.now(UTC)
+# Times are taken when each test runs, never at import: a full run takes over ten minutes, which
+# is longer than the lane windows these tests sit inside (e.g. "retry in 9 minutes").
 
 
 async def _lead(
@@ -67,7 +67,8 @@ async def _lead(
                     language="en", intent_score=score, status=status, service_needed=services,
                     title="Need a website and a logo for my bakery", lane="fast",
                     lane_timings=timings if timings is not None else
-                    {"fast": {"finished": (NOW - timedelta(hours=3)).isoformat(), "stopped_at": "error"}},
+                    {"fast": {"finished": (datetime.now(UTC) - timedelta(hours=3)).isoformat(),
+                              "stopped_at": "error"}},
                     pipeline_state=state)  # fmt: skip
         s.add(lead)
         await s.flush()
@@ -92,28 +93,29 @@ async def _proposals(lead_id: uuid.UUID) -> list[Proposal]:
 
 
 async def test_drafts_sweep_picks_every_reachable_lead_without_a_draft() -> None:
+    now = datetime.now(UTC)
     track_a = await _lead(score=40)  # low score: not a top lead, still gets its draft
     track_b = await _lead(channel="platform_reply", score=65)
     old = await _lead(score=30)
     async with session_scope() as s:  # older than the fast sweep's 7-day window
         lead = await s.get(Lead, old)
         assert lead is not None
-        lead.created_at = NOW - timedelta(days=20)
+        lead.created_at = now - timedelta(days=20)
     heavy_failed = await _lead(score=90, timings={
-        "fast": {"queued": (NOW - timedelta(minutes=45)).isoformat()},  # fast job was lost
-        "heavy": {"queued": (NOW - timedelta(hours=1)).isoformat(),
-                  "finished": NOW.isoformat(), "stopped_at": "error"}})  # fmt: skip
+        "fast": {"queued": (now - timedelta(minutes=45)).isoformat()},  # fast job was lost
+        "heavy": {"queued": (now - timedelta(hours=1)).isoformat(),
+                  "finished": now.isoformat(), "stopped_at": "error"}})  # fmt: skip
     # not picked:
     no_route = await _lead(contact=False)
     no_need = await _lead(services=[])
     fast_running = await _lead(
-        timings={"fast": {"started": (NOW - timedelta(minutes=2)).isoformat()}}
+        timings={"fast": {"started": (now - timedelta(minutes=2)).isoformat()}}
     )
     retry_later = await _lead(
-        timings={"fast": {"retry_after": (NOW + timedelta(minutes=9)).isoformat()}}
+        timings={"fast": {"retry_after": (now + timedelta(minutes=9)).isoformat()}}
     )
-    heavy_live = await _lead(timings={"fast": {"finished": NOW.isoformat()},
-                                      "heavy": {"queued": (NOW - timedelta(minutes=5)).isoformat()}})  # fmt: skip
+    heavy_live = await _lead(timings={"fast": {"finished": now.isoformat()},
+                                      "heavy": {"queued": (now - timedelta(minutes=5)).isoformat()}})  # fmt: skip
     drafted = await _lead()
     await _draft(drafted)
     tried = await _lead()
@@ -121,7 +123,7 @@ async def test_drafts_sweep_picks_every_reachable_lead_without_a_draft() -> None
     gone = await _lead(status=LeadStatus.NOT_USEFUL)
     async with session_scope() as s:
         s.add(AgentRun(agent="proposal", lead_id=tried, status=RunStatus.FAILED, attempts=1,
-                       started_at=NOW - timedelta(minutes=20)))  # fmt: skip
+                       started_at=now - timedelta(minutes=20)))  # fmt: skip
     async with session_scope() as s:
         due = await lanes.due_for_drafts(s)
     assert due[0] == heavy_failed  # highest intent first
@@ -133,10 +135,11 @@ async def test_drafts_sweep_picks_every_reachable_lead_without_a_draft() -> None
 
 async def test_drafts_sweep_gives_up_after_repeated_failures() -> None:
     lead_id = await _lead()
+    now = datetime.now(UTC)
     async with session_scope() as s:
         for hours in range(2, 2 + lanes.DRAFT_MAX_ATTEMPTS):
             s.add(AgentRun(agent="proposal", lead_id=lead_id, status=RunStatus.FAILED, attempts=1,
-                           started_at=NOW - timedelta(hours=hours)))  # fmt: skip
+                           started_at=now - timedelta(hours=hours)))  # fmt: skip
     async with session_scope() as s:
         assert await lanes.due_for_drafts(s) == []
 
@@ -306,12 +309,13 @@ async def test_website_choice_on_a_site_adds_the_audit_and_drops_the_logo() -> N
 
 async def test_assets_asked_again_redraft_the_message_and_rerun_a_skipped_producer() -> None:
     lead_id = await _lead(channel="platform_reply")
+    two_hours_ago = datetime.now(UTC) - timedelta(hours=2)
     async with session_scope() as s:
         s.add(Proposal(lead_id=lead_id, version=1, language="en", subject="s", body_html="h",
                        body_text="t", approval_status=ApprovalStatus.PENDING,
                        attachments=[{"kind": "preview_desktop", "path": "p.png", "filename": "p.png"}]))  # fmt: skip
         s.add(AgentRun(agent="branding", lead_id=lead_id, status=RunStatus.SUCCEEDED, attempts=1,
-                       started_at=NOW - timedelta(hours=2), finished_at=NOW - timedelta(hours=2),
+                       started_at=two_hours_ago, finished_at=two_hours_ago,
                        output={"proceed": True, "reason": "branding not needed for this lead"}))  # fmt: skip
     async with session_scope() as s:  # assets already attached, nothing new asked for
         assert not await lanes._proposal_needs_assets(s, lead_id)
