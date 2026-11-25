@@ -20,7 +20,10 @@
 #                            Requirements agent classifies each lead into one of:
 #                            corporate_entity | sole_trader | individual | unknown
 #   requires_unsubscribe / requires_postal_address / requires_sender_identity
-#                            content requirements checked on every proposal
+#                            content requirements checked on every proposal. The sender's
+#                            postal address is optional (owner decision 2026-11-25); where
+#                            requires_postal_address is true, emails to that country wait
+#                            until SENDER_POSTAL_ADDRESS is set.
 #   max_follow_ups           follow-up cap for the country (min with the global setting)
 #   reviewed_by / reviewed_on  filled in by a reviewer
 #
@@ -34,7 +37,7 @@ _template: &draft
   allowed_recipient_types: [corporate_entity, sole_trader, individual, unknown]
   requires_prior_consent: false  # TO CONFIRM
   requires_unsubscribe: true
-  requires_postal_address: true
+  requires_postal_address: false  # TO CONFIRM in legal review
   requires_sender_identity: true
   max_follow_ups: 2
   reviewed_by: null
@@ -57,7 +60,7 @@ countries:
     allowed_recipient_types: [corporate_entity, sole_trader, individual, unknown]
     requires_prior_consent: false  # TO CONFIRM
     requires_unsubscribe: true
-    requires_postal_address: true
+    requires_postal_address: true  # CAN-SPAM: a valid physical postal address (a PO box counts)
     requires_sender_identity: true
     max_follow_ups: 2
     reviewed_by: null
@@ -75,7 +78,7 @@ countries:
     allowed_recipient_types: [corporate_entity, sole_trader, individual, unknown]
     requires_prior_consent: false                 # TO CONFIRM (for corporate subscribers)
     requires_unsubscribe: true
-    requires_postal_address: true
+    requires_postal_address: false  # TO CONFIRM in legal review
     requires_sender_identity: true
     max_follow_ups: 2
     reviewed_by: null

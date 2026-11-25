@@ -394,30 +394,51 @@ def _has(value: SecretStr | str | None) -> bool:
 _PLACEHOLDER_HOSTS = ("example.com", "example.org", "example.net")
 #: status_reason of an approved lead held until the sender identity is real
 SENDER_HOLD = "sender identity missing: waiting for real sender details before any Gmail draft"
+#: status_reason of an approved lead whose country's rules need a postal address that is not set
+POSTAL_HOLD = (
+    "postal address missing: this country's rules need one in every email; set "
+    "SENDER_POSTAL_ADDRESS to draft it"
+)
+
+
+def _is_placeholder(name: str, value: str) -> bool:
+    lowered = value.lower()
+    host = lowered.split("://", 1)[-1].split("/", 1)[0].split(":", 1)[0]
+    return (
+        lowered == "test"
+        or lowered.startswith("test ")
+        or (name == "PORTFOLIO_URL" and any(host == h or host.endswith("." + h)
+                                            for h in _PLACEHOLDER_HOSTS))
+    )  # fmt: skip
 
 
 def sender_placeholders(s: Settings) -> list[str]:
     """Sender fields that are still empty or a "Test …" / example.com placeholder. While any is
-    left, no Gmail draft is created and nothing is sent (owner decision)."""
-    fields = {
+    left, no Gmail draft is created and nothing is sent (owner decision).
+
+    The postal address is optional (owner decision 2026-11-25): empty is fine and the footer
+    leaves it out; only a "Test …" value is reported, since it would be printed. Countries whose
+    rules require an address are held separately (`POSTAL_HOLD`)."""
+    required = {
         "SENDER_NAME": s.sender_name,
         "SENDER_BUSINESS_NAME": s.sender_business_name,
-        "SENDER_POSTAL_ADDRESS": s.sender_postal_address,
         "PORTFOLIO_URL": s.portfolio_url,
     }
-    out: list[str] = []
-    for name, raw in fields.items():
-        value = (raw or "").strip()
-        host = value.lower().split("://", 1)[-1].split("/", 1)[0].split(":", 1)[0]
-        if (
-            not value
-            or value.lower() == "test"
-            or value.lower().startswith("test ")
-            or (name == "PORTFOLIO_URL" and any(host == h or host.endswith("." + h)
-                                                for h in _PLACEHOLDER_HOSTS))
-        ):  # fmt: skip
-            out.append(name)
+    out = [
+        name
+        for name, raw in required.items()
+        if not (value := (raw or "").strip()) or _is_placeholder(name, value)
+    ]
+    postal = (s.sender_postal_address or "").strip()
+    if postal and _is_placeholder("SENDER_POSTAL_ADDRESS", postal):
+        out.insert(2, "SENDER_POSTAL_ADDRESS")
     return out
+
+
+def postal_address_set(s: Settings) -> bool:
+    """A real postal address is configured (not empty, not a "Test …" placeholder)."""
+    postal = (s.sender_postal_address or "").strip()
+    return bool(postal) and not _is_placeholder("SENDER_POSTAL_ADDRESS", postal)
 
 
 def integration_status(s: Settings) -> dict[str, IntegrationStatus]:
@@ -625,7 +646,7 @@ def integration_status(s: Settings) -> dict[str, IntegrationStatus]:
         (
             "sender_identity",
             "Sender identity",
-            ("SENDER_NAME", "SENDER_BUSINESS_NAME", "SENDER_POSTAL_ADDRESS", "PORTFOLIO_URL"),
+            ("SENDER_NAME", "SENDER_BUSINESS_NAME", "PORTFOLIO_URL"),
             sender_ok,
             False,
             "",

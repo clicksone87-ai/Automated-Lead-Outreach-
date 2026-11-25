@@ -14,7 +14,7 @@ from typing import Any
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.config import Settings, get_settings, sender_placeholders
+from app.config import Settings, get_settings, postal_address_set, sender_placeholders
 from app.db.models import (
     Business,
     DeliveryStatus,
@@ -315,6 +315,24 @@ class PolicyEngine:
         )
         return await self._log(result, action=action, lead_id=lead_id)
 
+    async def check_postal_address(self, *, action: str, lead: Lead) -> PolicyResult:
+        """The postal address is optional, except for countries whose rules require one in
+        every email (requires_postal_address)."""
+        rule = self.rules.get(lead.country)
+        needed = rule is not None and rule.requires_postal_address
+        if not needed:
+            result = PolicyResult("postal_address", True, "no postal address required")
+        elif postal_address_set(self.settings):
+            result = PolicyResult("postal_address", True, "postal address configured")
+        else:
+            result = PolicyResult(
+                "postal_address",
+                False,
+                f"{lead.country} rules require a postal address in every email; "
+                "SENDER_POSTAL_ADDRESS is not set",
+            )
+        return await self._log(result, action=action, lead_id=lead.id)
+
     async def check_restricted(self, *, action: str, lead_id: uuid.UUID | None) -> PolicyResult:
         restricted = is_restricted(action)
         result = PolicyResult(
@@ -366,5 +384,6 @@ class PolicyEngine:
             await self.check_qa_gate(action=action, lead=lead),
             await self.check_recipient(action=action, lead=lead, email=email, demo_mode=demo_mode),
             await self.check_sender_identity(action=action, lead_id=lead.id),
+            await self.check_postal_address(action=action, lead=lead),
         ]
         return PolicyVerdict(results)

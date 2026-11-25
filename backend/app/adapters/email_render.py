@@ -84,7 +84,9 @@ class FixtureRenderer:
         parts += [f"- {f}" for f in props.get("findings", [])]
         parts += [props.get("closing", ""), props.get("signoff", "")]
         sender = props.get("sender", {})
-        footer = f"{sender.get('businessName', '')} · {sender.get('postalAddress', '')}"
+        footer = " · ".join(
+            p for p in (sender.get("businessName", ""), sender.get("postalAddress", "")) if p
+        )
         text = (
             "\n\n".join(p for p in parts if p)
             + f"\n\n{footer}\nUnsubscribe: {props.get('unsubscribeUrl')}"

@@ -18,7 +18,7 @@ from app.adapters.mailbox import MailItem
 from app.adapters.registry import build_adapters
 from app.agents.outreach.agent import OutreachAgent
 from app.agents.proposal.agent import Claim, ProposalAgent, ProposalDraft
-from app.config import Settings
+from app.config import POSTAL_HOLD, SENDER_HOLD, Settings
 from app.db.models import (
     Audit,
     Brief,
@@ -73,11 +73,17 @@ class RealEmail(SandboxEmail):
     is_sandbox = False
 
 
-async def _lead(settings: Settings, *, email: str = "owner@hubcity.example") -> uuid.UUID:
+async def _lead(
+    settings: Settings,
+    *,
+    email: str = "owner@hubcity.example",
+    country: str = "US",
+    domain: str = "hubcity.example",
+) -> uuid.UUID:
     storage = build_adapters(settings).storage
     async with session_scope() as s:
-        biz = Business(name="Hub City Plumbing", normalized_name="hub city plumbing", country="US",
-                       domain="hubcity.example")  # fmt: skip
+        biz = Business(name="Hub City Plumbing", normalized_name="hub city plumbing", country=country,
+                       domain=domain)  # fmt: skip
         s.add(biz)
         await s.flush()
         contact = Contact(business_id=biz.id, type="email", value=email, source_url="https://hubcity.example/contact",
@@ -85,7 +91,7 @@ async def _lead(settings: Settings, *, email: str = "owner@hubcity.example") -> 
         s.add(contact)
         await s.flush()
         lead = Lead(business_id=biz.id, source="local_sites", source_url="https://hubcity.example/",
-                    source_item_id=uuid.uuid4().hex, trigger_type="broken_or_outdated_site", country="US",
+                    source_item_id=uuid.uuid4().hex, trigger_type="broken_or_outdated_site", country=country,
                     language="en", timezone="America/Chicago", status="qa_passed", recipient_type="corporate_entity",
                     pipeline_state={"contact_id": str(contact.id), "contact_channel": "email"})  # fmt: skip
         s.add(lead)
@@ -131,9 +137,14 @@ async def _approve(lead_id: uuid.UUID) -> Proposal:
         return p
 
 
-async def _send(settings: Settings, lead_id: uuid.UUID, email_adapter: Any) -> Any:
+async def _send(
+    settings: Settings, lead_id: uuid.UUID, email_adapter: Any, renderer: Any = None
+) -> Any:
+    """Run outreach; `renderer` replaces the default one (the body is rendered again on delivery)."""
     adapters = build_adapters(settings)
     adapters.email = email_adapter
+    if renderer is not None:
+        adapters.renderer = renderer
     async with session_scope() as s:
         return await runs.execute(AgentContext(s, adapters, settings), OutreachAgent(), lead_id)
 
@@ -224,6 +235,56 @@ async def test_proposal_track_b_manual_drafts(tmp_path: Path) -> None:
         ).scalar_one()
     assert queue.channel == "platform_reply"
     assert queue.post_link == "https://x.com/post/1"
+
+
+async def test_held_email_goes_out_with_the_sender_details_set_later(tmp_path: Path) -> None:
+    """Approved while the sender details were placeholders: once they are real, the email that
+    goes out carries them (footer and sign-off are rendered again just before delivery)."""
+    early = _settings(tmp_path).model_copy(update={
+        "sender_name": "Test Sender", "sender_business_name": "Test Agency",
+        "sender_postal_address": "", "portfolio_url": "https://example.com"})  # fmt: skip
+    lead_id = await _lead(early)
+    await _propose(early, lead_id)
+    await _approve(lead_id)
+    outbox = SandboxEmail()
+    held = await _send(early, lead_id, outbox)
+    assert held.reason == SENDER_HOLD and outbox.sent == []
+
+    real = _settings(tmp_path)
+    sent = await _send(real, lead_id, outbox)
+    assert sent.status == LeadStatus.SENT, sent.reason
+    (email,) = outbox.sent
+    assert "Northwind Studio · 1 Test Street" in email.text
+    assert "Test Agency" not in email.text and "Test Agency" not in email.html
+    async with session_scope() as s:
+        p = (await s.execute(select(Proposal).where(Proposal.lead_id == lead_id))).scalar_one()
+    assert p.body_text == email.text  # the stored copy is what was sent
+    assert not p.edited_by_human
+
+
+async def test_postal_address_is_only_needed_where_the_country_requires_it(tmp_path: Path) -> None:
+    no_postal = _settings(tmp_path).model_copy(update={"sender_postal_address": ""})
+    us = await _lead(no_postal)
+    gb = await _lead(no_postal, email="owner@leedsjoinery.example", country="GB",
+                     domain="leedsjoinery.example")  # fmt: skip
+    for lead_id in (us, gb):
+        await _propose(no_postal, lead_id)
+        await _approve(lead_id)
+    outbox = SandboxEmail()
+
+    held = await _send(no_postal, us, outbox)  # US rules (CAN-SPAM) require an address
+    assert held.status == LeadStatus.APPROVED and held.reason == POSTAL_HOLD
+    assert outbox.sent == []
+
+    sent = await _send(no_postal, gb, outbox)
+    assert sent.status == LeadStatus.SENT, sent.reason
+    (email,) = outbox.sent
+    assert "Northwind Studio\n" in email.text and "Northwind Studio ·" not in email.text
+
+    with_postal = _settings(tmp_path)
+    resumed = await _send(with_postal, us, outbox)
+    assert resumed.status == LeadStatus.SENT, resumed.reason
+    assert "Northwind Studio · 1 Test Street" in outbox.sent[-1].text
 
 
 class InventingLLM:

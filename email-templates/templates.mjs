@@ -36,12 +36,18 @@ function Paragraphs({ text }) {
   );
 }
 
+// The postal address is optional: when it is empty the line ends after the business name.
+function senderLine(sender, t) {
+  const business = [sender.businessName, sender.postalAddress].filter(Boolean).join(" · ");
+  return `${t.sentBy} ${sender.name}, ${business}`;
+}
+
 function Footer({ sender, unsubscribeUrl, t }) {
   return h(
     Section,
     null,
     h(Hr, { style: { borderColor: "#e5e7eb", margin: "24px 0 16px" } }),
-    h(Text, { style: styles.muted }, `${t.sentBy} ${sender.name}, ${sender.businessName} · ${sender.postalAddress}`),
+    h(Text, { style: styles.muted }, senderLine(sender, t)),
     sender.portfolioUrl
       ? h(Text, { style: styles.muted }, h(Link, { href: sender.portfolioUrl, style: styles.link }, sender.portfolioUrl))
       : null,

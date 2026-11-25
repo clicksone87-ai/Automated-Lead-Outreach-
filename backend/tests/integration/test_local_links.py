@@ -178,7 +178,7 @@ async def test_local_mode_proposal_and_follow_up_carry_no_local_address(
         assert p.draft["unsubscribe_url"].startswith("mailto:")
         assert p.draft["attachment_report"]["count"] == len(p.attachments)
     await _approve(lead_id)
-    outcome = await _send(settings, lead_id, capture)
+    outcome = await _send(settings, lead_id, capture, renderer)
     assert outcome.status == LeadStatus.SENT, outcome.reason
 
     async with session_scope() as s:
@@ -220,7 +220,7 @@ async def test_public_urls_switch_on_live_links_and_keep_the_screenshot(
         if not isinstance(adapters.renderer, FixtureRenderer):  # fixture HTML has no link
             assert live in p.body_html
     await _approve(lead_id)
-    await _send(settings, lead_id, capture)
+    await _send(settings, lead_id, capture, renderer)
     raw = capture.raw[0]
     _assert_no_local(raw)
     assert "website-preview-desktop.png" in _attachment_names(raw)
@@ -228,14 +228,22 @@ async def test_public_urls_switch_on_live_links_and_keep_the_screenshot(
     assert "https://api.agency.example/u/" in str(msg["List-Unsubscribe"])
 
 
-async def test_a_draft_with_a_local_link_is_held_for_review(tmp_path: Path) -> None:
+@pytest.mark.parametrize("where", ["stored_body", "draft_text"])
+async def test_a_draft_with_a_local_link_is_held_for_review(tmp_path: Path, where: str) -> None:
     settings = _local_settings(tmp_path)
     lead_id = await _lead(settings)
     await _propose(settings, lead_id)
     await _approve(lead_id)
-    async with session_scope() as s:  # e.g. a draft written before links were checked
+    async with session_scope() as s:
         p = (await s.execute(select(Proposal).where(Proposal.lead_id == lead_id))).scalar_one()
-        p.body_html += '<a href="http://localhost:8000/u/abc">unsubscribe</a>'
+        if where == "stored_body":
+            # A draft written before links were checked and before its parts were stored, so
+            # the stored body is sent as it is.
+            p.draft = {}
+            p.body_html += '<a href="http://localhost:8000/u/abc">unsubscribe</a>'
+        else:
+            # A local link in the wording itself survives the re-render just before delivery.
+            p.draft = {**p.draft, "intro": p.draft["intro"] + " See http://localhost:3000/work"}
     capture = MimeCapture()
     outcome = await _send(settings, lead_id, capture)
     assert outcome.status == LeadStatus.NEEDS_REVIEW and "local address" in outcome.reason

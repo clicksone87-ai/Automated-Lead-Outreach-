@@ -363,15 +363,21 @@ function SettingsView({ data }: { data: SettingsOut }) {
           </div>
         </Section>
 
-        <Section id="sender" title="Sender identity" description="Shown in every email (business name, postal address, portfolio, unsubscribe). Set in .env.">
+        <Section id="sender" title="Sender identity" description="Shown in every email (name, business name, portfolio, unsubscribe; postal address only when set). Set in .env.">
           <SenderIdentityBanner missing={data.sender_identity_missing} />
           <dl className="grid gap-4 sm:grid-cols-2">
-            {Object.entries(data.sender_identity).map(([k, v]) => (
-              <div key={k}>
-                <dt className="text-xs text-muted-foreground">{titleCase(k)}</dt>
-                <dd className={cn("mt-0.5 text-sm", !v && "text-warning-soft-foreground")}>{v || "Not set"}</dd>
-              </div>
-            ))}
+            {Object.entries(data.sender_identity).map(([k, v]) => {
+              // The postal address is optional; only countries listed as requiring it wait for one.
+              const optional = k === "postal_address" || k === "sending_domain";
+              return (
+                <div key={k}>
+                  <dt className="text-xs text-muted-foreground">{titleCase(k)}</dt>
+                  <dd className={cn("mt-0.5 text-sm", !v && (optional ? "text-muted-foreground" : "text-warning-soft-foreground"))}>
+                    {v || (optional ? "Not set (optional)" : "Not set")}
+                  </dd>
+                </div>
+              );
+            })}
           </dl>
         </Section>
 

@@ -521,6 +521,15 @@ async def list_leads(
     )
 
 
+def _postal_required_in() -> str:
+    """Countries whose rules need the sender's postal address in every email ("none" if none)."""
+    rules = get_rules()
+    codes = sorted(code for code, rule in rules.countries.items() if rule.requires_postal_address)
+    if rules.default is not None and rules.default.requires_postal_address:
+        codes.append("every other country")
+    return ", ".join(codes) or "none"
+
+
 def _dump(obj: Any, *fields: str) -> dict[str, Any]:
     return {f: getattr(obj, f) for f in fields}
 
@@ -816,6 +825,7 @@ async def settings_view(
             "sender_name": settings.sender_name,
             "business_name": settings.sender_business_name,
             "postal_address": settings.sender_postal_address,
+            "postal_address_required_in": _postal_required_in(),
             "portfolio_url": settings.portfolio_url,
             "sending_domain": settings.sending_domain,
         },

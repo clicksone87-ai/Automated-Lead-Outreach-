@@ -32,9 +32,12 @@ from app.db.models import (
 from app.policy.engine import PolicyEngine
 from app.services import activity, runtime_settings
 from app.services.email_links import LocalLinkError
+from app.services.proposal_render import refresh_body
 from app.services.sending import deliver, next_send_time
 
 logger = logging.getLogger(__name__)
+#: Policy checks that mean "not yet" for a scheduled email rather than "never".
+_WAIT_CHECKS = frozenset({"send_limits", "sender_identity", "postal_address"})
 
 
 class ReplyClassification(BaseModel):
@@ -144,7 +147,9 @@ async def send_due(session: AsyncSession, settings: Settings, adapters: Adapters
             sandbox=bool(getattr(adapters.email, "is_sandbox", False)),
         )  # fmt: skip
         if not verdict.allowed:
-            if verdict.failures[0].check != "send_limits":
+            # Waiting (send limit, sender details or postal address not set yet) keeps it
+            # scheduled; any other policy failure cancels it.
+            if verdict.failures[0].check not in _WAIT_CHECKS:
                 msg.delivery_status, msg.error = (
                     DeliveryStatus.CANCELLED,
                     verdict.failures[0].reason,
@@ -154,6 +159,8 @@ async def send_due(session: AsyncSession, settings: Settings, adapters: Adapters
         if when > now:
             msg.scheduled_for = when
             continue
+        if msg.follow_up_number == 0:
+            await refresh_body(session, settings, adapters, proposal, lead)
         out = await deliver(
             session, settings, adapters, lead=lead, proposal=proposal, to=msg.to_email,
             subject=msg.subject or proposal.subject, html=proposal.body_html, text=proposal.body_text,

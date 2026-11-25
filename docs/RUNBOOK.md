@@ -208,7 +208,12 @@ To check a backup without touching live data, restore it into a scratch database
    configured in Settings.
 3. Set `APP_TIER=paid`, `EMAIL_PROVIDER=resend`, `RESEND_API_KEY`, `SENDING_DOMAIN` and the
    reply mailbox (`REPLY_IMAP_*`).
-4. Set the real sender identity (`SENDER_*`) and a long random `APP_SECRET`.
+4. Set the real sender identity (`SENDER_NAME`, `SENDER_BUSINESS_NAME`, `PORTFOLIO_URL`) and a
+   long random `APP_SECRET`. `SENDER_POSTAL_ADDRESS` is optional: emails to countries whose
+   rules set `requires_postal_address` (currently the US) wait until it is set, and every
+   other email leaves it out of the footer. Emails approved while the details were
+   placeholders are drafted with the real ones: the footer and sign-off are rendered again
+   just before delivery.
 5. Optionally enable paid email verification (`EMAIL_VERIFICATION_PROVIDER=zerobounce`).
 
 No code changes are needed. Autonomy starts at stage 1, where every email needs approval.

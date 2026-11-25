@@ -10,8 +10,8 @@ export function SenderIdentityBanner({ missing }: { missing: string[] | undefine
       <div>
         <p className="font-medium">Sender identity missing: no Gmail drafts are created and nothing is sent.</p>
         <p className="mt-0.5">
-          Still a placeholder in <code className="font-mono text-xs">.env</code>: {missing.join(", ")}. Approved emails wait and are drafted
-          automatically once real values are set (restart api, worker and scheduler).
+          Still empty or a placeholder in <code className="font-mono text-xs">.env</code>: {missing.join(", ")}. Approved emails wait and are
+          drafted automatically once real values are set (restart api, worker and scheduler). The postal address is optional.
         </p>
       </div>
     </div>

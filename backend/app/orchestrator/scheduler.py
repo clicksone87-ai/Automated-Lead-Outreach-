@@ -15,7 +15,7 @@ from app.adapters.registry import get_adapters
 from app.agents.discovery.runner import ensure_source_rows
 from app.agents.discovery.sources import SOURCES
 from app.agents.discovery.sources.reddit import sync_deletions
-from app.config import get_settings, integration_status, sender_placeholders
+from app.config import get_settings, integration_status, postal_address_set, sender_placeholders
 from app.db.models import Source
 from app.db.session import session_scope
 from app.learning.report import run_weekly
@@ -82,11 +82,14 @@ async def fast_sweep(ctx: dict[str, Any]) -> int:
 
 async def draft_sweep(ctx: dict[str, Any]) -> int:
     """Resume reachable leads with a known need that stopped before their draft, and approved
-    emails that were held because the sender identity was still a placeholder."""
+    emails that were held because the sender identity was still a placeholder (or, for
+    countries that need one, the postal address was not set)."""
+    settings = get_settings()
     async with session_scope() as session:
         due = await lanes.due_for_drafts(session)
-        if not sender_placeholders(get_settings()):
-            due += [lid for lid in await lanes.held_for_sender(session) if lid not in due]
+        if not sender_placeholders(settings):
+            held = await lanes.held_for_sender(session, postal_set=postal_address_set(settings))
+            due += [lid for lid in held if lid not in due]
     return await lanes.enqueue_drafts(due)
 
 

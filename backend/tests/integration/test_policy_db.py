@@ -6,6 +6,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
+from app.config import Settings
 from app.db.models import Business, Lead, OutreachLock, Suppression, TriggerType
 from app.db.session import session_scope
 from app.policy.country_rules import load_rules
@@ -65,11 +66,32 @@ async def test_outreach_country_gate_and_everything_logged() -> None:
         reasons = {f.check: f.reason for f in verdict.failures}
         assert "country" not in reasons  # sending is on worldwide
         assert "sender_identity" in reasons
-        assert len(verdict.results) == 9  # every check ran
+        assert len(verdict.results) == 10  # every check ran
         pk = await PolicyEngine(s).evaluate_outreach(
             await _lead(s, country="PK"), email="a@b.pk", recipient_type="corporate_entity"
         )
         assert {f.check: f.reason for f in pk.failures}["country"] == "PK is an excluded market"
+
+
+async def test_postal_address_only_required_where_the_country_rules_say_so() -> None:
+    identity = {"sender_name": "Sam", "sender_business_name": "Northwind Studio",
+                "portfolio_url": "https://northwind.studio"}  # fmt: skip
+    no_postal = Settings(_env_file=None, **identity)  # type: ignore[call-arg]
+    with_postal = Settings(_env_file=None, sender_postal_address="PO Box 12, Austin TX", **identity)  # type: ignore[call-arg]
+    async with session_scope() as s:
+        us, gb = await _lead(s), await _lead(s, country="GB")
+        br = await _lead(s, country="BR")  # unlisted: the default rule
+        engine = PolicyEngine(s, settings=no_postal)
+        held = await engine.check_postal_address(action="t", lead=us)
+        assert not held.allowed
+        assert held.reason == (
+            "US rules require a postal address in every email; SENDER_POSTAL_ADDRESS is not set"
+        )
+        assert (await engine.check_postal_address(action="t", lead=gb)).allowed
+        assert (await engine.check_postal_address(action="t", lead=br)).allowed
+        assert (await engine.check_sender_identity(action="t", lead_id=us.id)).allowed
+        ok = await PolicyEngine(s, settings=with_postal).check_postal_address(action="t", lead=us)
+        assert ok.allowed and ok.reason == "postal address configured"
 
 
 async def test_outreach_blocked_when_sending_switched_off(tmp_path) -> None:  # type: ignore[no-untyped-def]

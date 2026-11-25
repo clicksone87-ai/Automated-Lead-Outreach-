@@ -37,17 +37,12 @@ from app.orchestrator.queue import enqueue_pipeline
 from app.services import activity, autonomy
 from app.services import attachments as attachment_policy
 from app.services import manual_outreach as manual
-from app.services.email_links import (
-    preview_id_for,
-    preview_public_url,
-    sender_props,
-)
 from app.services.manual_outreach import ManualOutreachError, list_queue, set_status, sync_queue
 from app.services.not_useful_leads import working
 from app.services.outreach_jobs import suppress
+from app.services.proposal_render import render_proposal
 from app.services.sending import MarkSentError, mark_sent
-from app.services.tunnel import preview_base
-from app.services.unsubscribe import make_token, read_token, unsubscribe_link
+from app.services.unsubscribe import read_token
 
 router = APIRouter(prefix="/api")
 public = APIRouter()
@@ -307,27 +302,9 @@ async def edit(
         **{k: v for k, v in body.model_dump().items() if v is not None and k != "subject"},
     }
     subject = body.subject or p.subject
-    # Links are rebuilt from settings so an older draft can never carry a localhost address.
-    token = make_token(settings, lead.business_id, p.to_email or f"lead:{lead.id}")
-    draft["unsubscribe_url"] = unsubscribe_link(settings, token)
-    if draft.get("preview_url"):
-        tunnel = await preview_base(settings, session)
-        draft["preview_url"] = preview_public_url(settings, preview_id_for(lead.id), tunnel.base_url)
-    else:
-        draft["preview_url"] = None
-    assert adapters.renderer is not None
-    rendered = await adapters.renderer.render(
-        "proposal",
-        {
-            "language": p.language, "subject": subject, "previewText": draft.get("preview_text", subject),
-            "greeting": draft.get("greeting", ""), "intro": draft.get("intro", ""),
-            "findings": [c["text"] for c in p.claims], "closing": draft.get("closing", ""),
-            "signoff": draft.get("signoff", ""),
-            "sender": sender_props(settings),
-            "unsubscribeUrl": draft["unsubscribe_url"], "previewUrl": draft["preview_url"],
-            "attachments": attachment_policy.template_flags(p.attachments),
-        },
-    )  # fmt: skip
+    draft, rendered = await render_proposal(
+        session, settings, adapters, p, lead, draft=draft, subject=subject
+    )
     p.subject, p.draft, p.body_html, p.body_text, p.edited_by_human = (
         subject,
         draft,

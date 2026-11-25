@@ -13,7 +13,7 @@ from typing import ClassVar
 
 from sqlalchemy import select
 
-from app.config import SENDER_HOLD
+from app.config import POSTAL_HOLD, SENDER_HOLD
 from app.db.models import (
     ApprovalStatus,
     Business,
@@ -27,6 +27,7 @@ from app.orchestrator.agents import AgentContext, AgentOutcome, register
 from app.policy.engine import PolicyEngine
 from app.services import activity, runtime_settings
 from app.services.email_links import LocalLinkError
+from app.services.proposal_render import refresh_body
 from app.services.sending import acquire_lock, deliver, next_send_time, schedule
 
 logger = logging.getLogger(__name__)
@@ -84,6 +85,9 @@ class OutreachAgent:
                 # Held, not failed: the draft is resumed by the draft sweep once real sender
                 # details are set (no Gmail draft and no send while they are placeholders).
                 return AgentOutcome(False, LeadStatus.APPROVED, SENDER_HOLD)
+            if first.check == "postal_address":
+                # Held the same way until SENDER_POSTAL_ADDRESS is set (draft sweep resumes it).
+                return AgentOutcome(False, LeadStatus.APPROVED, POSTAL_HOLD)
             return AgentOutcome(
                 False, status or LeadStatus.NEEDS_REVIEW, f"policy blocked sending: {first.reason}"
             )
@@ -110,6 +114,9 @@ class OutreachAgent:
                 f"scheduled for {when:%Y-%m-%d %H:%M} UTC (recipient business hours)",
             )
 
+        # The body was rendered when the proposal was written; the sender details or the preview
+        # address may have changed since (e.g. an email held while they were placeholders).
+        await refresh_body(s, ctx.settings, ctx.adapters, proposal, lead)
         try:
             async with s.begin_nested():  # a blocked email leaves no half-made message
                 msg = await deliver(
