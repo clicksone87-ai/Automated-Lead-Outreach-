@@ -73,24 +73,38 @@ async def test_outreach_country_gate_and_everything_logged() -> None:
         assert {f.check: f.reason for f in pk.failures}["country"] == "PK is an excluded market"
 
 
-async def test_postal_address_only_required_where_the_country_rules_say_so() -> None:
+async def test_postal_address_only_required_where_the_country_rules_say_so(tmp_path) -> None:  # type: ignore[no-untyped-def]
     identity = {"sender_name": "Sam", "sender_business_name": "Northwind Studio",
                 "portfolio_url": "https://northwind.studio"}  # fmt: skip
     no_postal = Settings(_env_file=None, **identity)  # type: ignore[call-arg]
     with_postal = Settings(_env_file=None, sender_postal_address="PO Box 12, Austin TX", **identity)  # type: ignore[call-arg]
+    f = tmp_path / "rules.yaml"
+    f.write_text(
+        "version: 1\ncountries:\n"
+        "  US: {name: US, enabled: true, requires_postal_address: true}\n"
+        "  GB: {name: GB, enabled: true, requires_postal_address: false}\n",
+        encoding="utf-8",
+    )
     async with session_scope() as s:
         us, gb = await _lead(s), await _lead(s, country="GB")
         br = await _lead(s, country="BR")  # unlisted: the default rule
-        engine = PolicyEngine(s, settings=no_postal)
-        held = await engine.check_postal_address(action="t", lead=us)
+        # Owner decision 2026-11-25: the shipped rules require it nowhere, the US included.
+        shipped = PolicyEngine(s, settings=no_postal)
+        for lead in (us, gb, br):
+            res = await shipped.check_postal_address(action="t", lead=lead)
+            assert res.allowed and res.reason == "no postal address required", lead.country
+        assert (await shipped.check_sender_identity(action="t", lead_id=us.id)).allowed
+
+        strict = PolicyEngine(s, settings=no_postal, rules=load_rules(f))
+        held = await strict.check_postal_address(action="t", lead=us)
         assert not held.allowed
         assert held.reason == (
             "US rules require a postal address in every email; SENDER_POSTAL_ADDRESS is not set"
         )
-        assert (await engine.check_postal_address(action="t", lead=gb)).allowed
-        assert (await engine.check_postal_address(action="t", lead=br)).allowed
-        assert (await engine.check_sender_identity(action="t", lead_id=us.id)).allowed
-        ok = await PolicyEngine(s, settings=with_postal).check_postal_address(action="t", lead=us)
+        assert (await strict.check_postal_address(action="t", lead=gb)).allowed
+        ok = await PolicyEngine(s, settings=with_postal, rules=load_rules(f)).check_postal_address(
+            action="t", lead=us
+        )
         assert ok.allowed and ok.reason == "postal address configured"
 
 

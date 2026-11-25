@@ -210,8 +210,8 @@ To check a backup without touching live data, restore it into a scratch database
    reply mailbox (`REPLY_IMAP_*`).
 4. Set the real sender identity (`SENDER_NAME`, `SENDER_BUSINESS_NAME`, `PORTFOLIO_URL`) and a
    long random `APP_SECRET`. `SENDER_POSTAL_ADDRESS` is optional: emails to countries whose
-   rules set `requires_postal_address` (currently the US) wait until it is set, and every
-   other email leaves it out of the footer. Emails approved while the details were
+   rules set `requires_postal_address` (none at the moment, the US included) wait until it is
+   set, and every other email leaves it out of the footer. Emails approved while the details were
    placeholders are drafted with the real ones: the footer and sign-off are rendered again
    just before delivery.
 5. Optionally enable paid email verification (`EMAIL_VERIFICATION_PROVIDER=zerobounce`).

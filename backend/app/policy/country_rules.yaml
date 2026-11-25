@@ -60,7 +60,10 @@ countries:
     allowed_recipient_types: [corporate_entity, sole_trader, individual, unknown]
     requires_prior_consent: false  # TO CONFIRM
     requires_unsubscribe: true
-    requires_postal_address: true  # CAN-SPAM: a valid physical postal address (a PO box counts)
+    # Owner decision 2026-11-25: US drafts are made without a postal address, like every other
+    # country. CAN-SPAM is commonly read as requiring one (a PO box counts); set this back to
+    # true to hold US emails until SENDER_POSTAL_ADDRESS is set.
+    requires_postal_address: false
     requires_sender_identity: true
     max_follow_ups: 2
     reviewed_by: null

@@ -39,6 +39,8 @@ from app.db.models import (
 from app.db.session import session_scope
 from app.orchestrator import runs
 from app.orchestrator.agents import AgentContext
+from app.policy import engine as policy_engine
+from app.policy.country_rules import load_rules
 from app.services import autonomy, outreach_jobs, runtime_settings
 from app.services.sending import is_business_time, next_send_time
 from app.services.unsubscribe import make_token, read_token
@@ -262,27 +264,45 @@ async def test_held_email_goes_out_with_the_sender_details_set_later(tmp_path: P
     assert not p.edited_by_human
 
 
-async def test_postal_address_is_only_needed_where_the_country_requires_it(tmp_path: Path) -> None:
+async def test_every_country_goes_out_without_a_postal_address(tmp_path: Path) -> None:
+    """Owner decision 2026-11-25: no country waits for the address, the US included."""
     no_postal = _settings(tmp_path).model_copy(update={"sender_postal_address": ""})
     us = await _lead(no_postal)
     gb = await _lead(no_postal, email="owner@leedsjoinery.example", country="GB",
                      domain="leedsjoinery.example")  # fmt: skip
+    outbox = SandboxEmail()
     for lead_id in (us, gb):
         await _propose(no_postal, lead_id)
         await _approve(lead_id)
+        sent = await _send(no_postal, lead_id, outbox)
+        assert sent.status == LeadStatus.SENT, sent.reason
+    assert len(outbox.sent) == 2
+    for email in outbox.sent:
+        assert "Northwind Studio\n" in email.text and "Northwind Studio ·" not in email.text
+
+
+async def test_a_country_whose_rules_need_a_postal_address_waits_for_one(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rules = tmp_path / "rules.yaml"
+    rules.write_text(
+        "version: 1\ncountries:\n  US: {name: US, enabled: true, sending_enabled: true,"
+        " requires_prior_consent: false, requires_postal_address: true,"
+        " allowed_recipient_types: [corporate_entity]}\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(policy_engine, "get_rules", lambda: load_rules(rules))
+    no_postal = _settings(tmp_path).model_copy(update={"sender_postal_address": ""})
+    us = await _lead(no_postal)
+    await _propose(no_postal, us)
+    await _approve(us)
     outbox = SandboxEmail()
 
-    held = await _send(no_postal, us, outbox)  # US rules (CAN-SPAM) require an address
+    held = await _send(no_postal, us, outbox)
     assert held.status == LeadStatus.APPROVED and held.reason == POSTAL_HOLD
     assert outbox.sent == []
 
-    sent = await _send(no_postal, gb, outbox)
-    assert sent.status == LeadStatus.SENT, sent.reason
-    (email,) = outbox.sent
-    assert "Northwind Studio\n" in email.text and "Northwind Studio ·" not in email.text
-
-    with_postal = _settings(tmp_path)
-    resumed = await _send(with_postal, us, outbox)
+    resumed = await _send(_settings(tmp_path), us, outbox)  # an address is set now
     assert resumed.status == LeadStatus.SENT, resumed.reason
     assert "Northwind Studio · 1 Test Street" in outbox.sent[-1].text
 
