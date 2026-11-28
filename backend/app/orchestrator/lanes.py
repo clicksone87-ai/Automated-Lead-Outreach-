@@ -23,7 +23,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.adapters.registry import Adapters, get_adapters
@@ -741,7 +741,7 @@ DRAFT_STATUSES = (
     LeadStatus.PAUSED_BUDGET,
 )
 DRAFT_RETRY = timedelta(hours=1)  # one proposal attempt per lead per hour
-DRAFT_MAX_ATTEMPTS = 5  # then a person decides (lead page: Rerun)
+DRAFT_MAX_ATTEMPTS = 5  # real failures, then a person decides (lead page: Rerun)
 
 
 def _lane_busy(timings: dict[str, Any] | None, now: datetime) -> bool:
@@ -767,9 +767,21 @@ async def due_for_drafts(
     proposal_runs = select(AgentRun.id).where(
         AgentRun.lead_id == Lead.id, AgentRun.agent == "proposal"
     )
+    # Only real failures count: a lead skipped for a used-up quota or refused as "rate limited"
+    # never got its chance, and must not run out of attempts while it waits.
     attempts = (
         select(func.count())
-        .where(AgentRun.lead_id == Lead.id, AgentRun.agent == "proposal")
+        .where(
+            AgentRun.lead_id == Lead.id,
+            AgentRun.agent == "proposal",
+            or_(
+                AgentRun.status == RunStatus.FAILED,
+                and_(
+                    AgentRun.status == RunStatus.RETRYING,
+                    func.coalesce(AgentRun.error, "").not_like("%rate limited%"),
+                ),
+            ),
+        )
         .scalar_subquery()
     )
     rows = (

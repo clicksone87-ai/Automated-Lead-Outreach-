@@ -395,3 +395,21 @@ async def test_free_runs_add_files_to_the_existing_draft_and_wait_for_text_quota
         assert (p.version, p.body_text) == (1, "Written earlier.")
     async with session_scope() as s:
         assert await manual_outreach.backfill_assets(s, daily_limit=10) == [website_lead]
+
+
+async def test_audit_list_says_which_kind_and_whether_the_draft_is_ready() -> None:
+    from app.db.models import Audit  # noqa: PLC0415
+    from app.services import queries  # noqa: PLC0415
+
+    waiting = await _lead(services=["seo"], status=LeadStatus.PAUSED_BUDGET)
+    drafted = await _lead(services=["seo"], status=LeadStatus.AWAITING_APPROVAL)
+    async with session_scope() as s:
+        s.add(Audit(lead_id=waiting, url="https://a.example"))
+        s.add(Audit(lead_id=drafted, url="https://b.example", report_pdf_path="audits/b.pdf"))
+        s.add(Proposal(lead_id=drafted, version=1, language="en", subject="s", body_html="<p>x</p>",
+                       body_text="x", approval_status=ApprovalStatus.PENDING))  # fmt: skip
+    async with session_scope() as s:
+        rows = {r.lead_id: r for r in (await queries.list_audits(s)).items}
+    assert (rows[waiting].kind, rows[waiting].has_draft, rows[waiting].lead_status) == (
+        "quick", False, "paused_budget")  # fmt: skip
+    assert (rows[drafted].kind, rows[drafted].has_draft) == ("full", True)

@@ -105,6 +105,9 @@ async def test_gemini_429_retry_then_success() -> None:
     async with session_scope() as s:
         out = await _gemini().structured(s, LLMRequest(agent="a", task="t"), Brief)
         assert out.service == "logo"
+    async with session_scope() as s:  # the refused attempt does not count against the cap
+        counted = select(func.count()).select_from(Cost).where(Cost.provider == "gemini")
+        assert (await s.execute(counted)).scalar_one() == 1
 
 
 @respx.mock

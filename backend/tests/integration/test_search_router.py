@@ -229,3 +229,58 @@ async def test_fallback_llm_keeps_logos_and_vision_on_the_primary() -> None:
             await llm.structured(s, LLMRequest(agent="t", task="x", images=[b"png"]), Ping)
         with pytest.raises(LLMOutputError):
             await GroqLLM("gk").structured(s, LLMRequest(agent="t", task="x", images=[b"p"]), Ping)
+
+
+class _Clock:
+    """A clock that only moves when the code sleeps, so pacing is tested without waiting."""
+
+    def __init__(self) -> None:
+        self.now, self.slept = 0.0, []
+
+    def __call__(self) -> float:
+        return self.now
+
+    async def sleep(self, seconds: float) -> None:
+        self.slept.append(seconds)
+        self.now += seconds
+
+
+def _refused(retry_after: str) -> httpx.Response:
+    return httpx.Response(429, headers={"retry-after": retry_after})
+
+
+@respx.mock
+async def test_groq_waits_out_a_short_refusal_and_does_not_count_it() -> None:
+    clock = _Clock()
+    route = respx.post(GROQ_ENDPOINT).mock(side_effect=[_refused("7"), _groq_ok('{"ok": true}')])
+    llm = GroqLLM("gk", clock=clock, sleep=clock.sleep)
+    async with session_scope() as s:
+        assert (await llm.structured(s, LLMRequest(agent="t", task="x"), Ping)).ok
+    assert route.call_count == 2 and clock.slept == [7.0]
+    assert await _providers_used() == ["groq"]  # only the accepted request counts
+
+
+@respx.mock
+async def test_groq_long_refusal_defers_without_using_the_quota() -> None:
+    clock = _Clock()
+    route = respx.post(GROQ_ENDPOINT).mock(return_value=_refused("900"))
+    llm = GroqLLM("gk", clock=clock, sleep=clock.sleep)
+    async with session_scope() as s:
+        with pytest.raises(TransientAgentError):
+            await llm.structured(s, LLMRequest(agent="t", task="x"), Ping)
+    assert route.call_count == 1 and clock.slept == []
+    assert await _providers_used() == []
+
+
+@respx.mock
+async def test_groq_requests_are_spaced_by_its_token_limit() -> None:
+    clock = _Clock()
+    ok = httpx.Response(200, headers={"x-ratelimit-limit-tokens": "8000"},
+                        json={"choices": [{"message": {"content": '{"ok": true}'}}]})  # fmt: skip
+    respx.post(GROQ_ENDPOINT).mock(return_value=ok)
+    llm = GroqLLM("gk", clock=clock, sleep=clock.sleep)
+    async with session_scope() as s:
+        for _ in range(3):
+            await llm.structured(s, LLMRequest(agent="t", task="x"), Ping)
+    # Over 2,048 tokens a request at 8,000 a minute: more than 15 s apart once the limit is known.
+    assert len(clock.slept) == 1 and 15 < clock.slept[0] < 20

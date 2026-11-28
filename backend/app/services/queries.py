@@ -1075,7 +1075,7 @@ async def list_audits(session: AsyncSession, *, page: int = 1, page_size: int = 
     total = (await session.execute(select(func.count()).select_from(Audit))).scalar_one()
     rows = (
         await session.execute(
-            select(Audit, Business.name)
+            select(Audit, Business.name, Lead.status)
             .join(Lead, Lead.id == Audit.lead_id)
             .outerjoin(Business, Lead.business_id == Business.id)
             .order_by(Audit.created_at.desc())
@@ -1083,10 +1083,20 @@ async def list_audits(session: AsyncSession, *, page: int = 1, page_size: int = 
             .limit(page_size)
         )
     ).all()
-    desktop_ids = {(a.screenshots or {}).get("desktop") for a, _ in rows}
+    desktop_ids = {(a.screenshots or {}).get("desktop") for a, _, _ in rows}
+    drafted = set(
+        (
+            await session.execute(
+                select(Proposal.lead_id).where(
+                    Proposal.lead_id.in_([a.lead_id for a, _, _ in rows]),
+                    Proposal.approval_status != ApprovalStatus.SUPERSEDED,
+                )
+            )
+        ).scalars()
+    )
     refs = await _evidence_refs(session, {i for i in desktop_ids if i})
     items = []
-    for audit, name in rows:
+    for audit, name, lead_status in rows:
         desktop = (audit.screenshots or {}).get("desktop")
         items.append(
             AuditRow(
@@ -1098,6 +1108,9 @@ async def list_audits(session: AsyncSession, *, page: int = 1, page_size: int = 
                 desktop_path=refs[desktop].file_path if desktop in refs else None,
                 report_pdf_path=audit.report_pdf_path,
                 created_at=audit.created_at,
+                kind="full" if audit.screenshots or audit.report_pdf_path else "quick",
+                lead_status=lead_status,
+                has_draft=audit.lead_id in drafted,
             )
         )
     return AuditPage(items=items, total=int(total))

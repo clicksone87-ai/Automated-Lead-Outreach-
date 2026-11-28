@@ -14,7 +14,7 @@ from datetime import UTC, datetime
 from typing import Literal
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import func, select, text, update
+from sqlalchemy import delete, func, select, text, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import make_transient
@@ -226,6 +226,13 @@ async def consume(
         )
         await _insert(own, row)
     return row
+
+
+async def refund(row: Cost) -> None:
+    """The provider refused the request (rate limit or overload) and did no work: it does
+    not count against the cap."""
+    async with _own_transaction() as own:
+        await own.execute(delete(Cost).where(Cost.id == row.id))
 
 
 def _period_start(period: str, now: datetime) -> datetime | None:

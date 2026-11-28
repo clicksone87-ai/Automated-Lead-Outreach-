@@ -4533,6 +4533,18 @@
             "type": "string",
             "format": "date-time",
             "title": "Created At"
+          },
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "lead_status": {
+            "type": "string",
+            "title": "Lead Status"
+          },
+          "has_draft": {
+            "type": "boolean",
+            "title": "Has Draft"
           }
         },
         "type": "object",
@@ -4544,7 +4556,10 @@
           "severity_counts",
           "desktop_path",
           "report_pdf_path",
-          "created_at"
+          "created_at",
+          "kind",
+          "lead_status",
+          "has_draft"
         ],
         "title": "AuditRow"
       },

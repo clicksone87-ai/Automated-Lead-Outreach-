@@ -144,6 +144,21 @@ async def test_drafts_sweep_gives_up_after_repeated_failures() -> None:
         assert await lanes.due_for_drafts(s) == []
 
 
+async def test_waiting_for_quota_never_uses_up_the_draft_attempts() -> None:
+    """Skipped for a used-up cap or refused as rate limited: the lead is still drafted later."""
+    lead_id = await _lead()
+    now = datetime.now(UTC)
+    waits = [(RunStatus.SKIPPED, "budget cap reached for groq"),
+             (RunStatus.RETRYING, "groq rate limited")]  # fmt: skip
+    async with session_scope() as s:
+        for hours in range(2, 2 + lanes.DRAFT_MAX_ATTEMPTS * 2):
+            status, error = waits[hours % 2]
+            s.add(AgentRun(agent="proposal", lead_id=lead_id, status=status, error=error,
+                           attempts=1, started_at=now - timedelta(hours=hours)))  # fmt: skip
+    async with session_scope() as s:
+        assert await lanes.due_for_drafts(s) == [lead_id]
+
+
 async def test_scheduler_queues_the_drafts_sweep(monkeypatch: pytest.MonkeyPatch) -> None:
     from app.orchestrator import queue, scheduler  # noqa: PLC0415
 

@@ -204,7 +204,7 @@ class GeminiLLM:
         within the free tier. Raises on failure."""
         overloaded = 0
         for attempt in range(5):
-            await quota.consume(
+            counted = await quota.consume(
                 session,
                 "gemini",
                 agent=request.agent,
@@ -236,6 +236,8 @@ class GeminiLLM:
                 err = resp.json().get("error", {})
             except ValueError:
                 err = {"message": resp.text[:300]}
+            if resp.status_code in (429, 500, 502, 503, 504):
+                await quota.refund(counted)  # refused: Google did not count it either
             if resp.status_code == 429:
                 if _is_daily_quota(err):
                     limit = _daily_limit(err)

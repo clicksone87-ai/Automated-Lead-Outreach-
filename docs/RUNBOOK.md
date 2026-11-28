@@ -189,6 +189,11 @@ Main switches:
 | `EMAIL_VERIFICATION_PROVIDER` | `zerobounce` | ZeroBounce within `ZEROBOUNCE_MONTHLY_CAP`, local syntax + MX check as fallback |
 | `MONTHLY_BUDGET_USD` / `DAILY_BUDGET_USD` | `0` | paid spend caps; `0` means no paid call can run |
 
+Requests to Groq are spaced to its per-minute token limit (about two drafts a minute on the free
+plan), and a request Gemini or Groq refuses does not count against our daily cap. Waiting for
+quota never uses up a lead's draft attempts: it is drafted when the cap resets (00:00 UTC,
+05:00 Pakistan time). The Audits page shows for each lead whether its draft is ready or waiting.
+
 API keys: `GEMINI_API_KEY`, `GROQ_API_KEY`, `SERPER_API_KEY` (+ `_FALLBACK`),
 `SERPAPI_API_KEY`, `SCRAPINGDOG_API_KEY`, `SEARLO_API_KEY`, `TAVILY_API_KEY`, `EXA_API_KEY`,
 `APIFY_API_TOKEN` (Facebook and Instagram only), `ENSEMBLEDATA_API_TOKEN`, `SCRAPECREATORS_API_KEY`,

@@ -380,6 +380,10 @@ class AuditRow(BaseModel):
     desktop_path: str | None
     report_pdf_path: str | None
     created_at: datetime
+    #: "full" opened the site in a browser (screenshots, PDF); "quick" did not
+    kind: str
+    lead_status: str
+    has_draft: bool
 
 
 class AuditPage(BaseModel):

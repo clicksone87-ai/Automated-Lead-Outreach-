@@ -9,11 +9,22 @@ import { StatusPill } from "@/components/common/status-pill";
 import { fileUrl } from "@/lib/api";
 import { agoShort } from "@/lib/format";
 import { useAudits } from "@/lib/queries";
+import { leadStatus, type Tone } from "@/lib/status";
 import { cn } from "@/lib/utils";
 
 function scoreTone(v: number | null | undefined) {
   if (v == null) return "text-muted-foreground";
   return v >= 90 ? "text-success" : v >= 50 ? "text-warning-soft-foreground" : "text-destructive";
+}
+
+/** Where the lead's message stands, in plain words. */
+function draftState(status: string, hasDraft: boolean): { label: string; tone: Tone } {
+  if (status === "awaiting_send") return { label: "Draft in Gmail", tone: "success" };
+  if (status === "sent" || status === "replied") return { label: leadStatus(status).label, tone: "success" };
+  if (hasDraft) return { label: "Draft ready", tone: "success" };
+  if (status === "paused_budget") return { label: "Waiting for AI quota", tone: "warning" };
+  if (status === "audited") return { label: "Draft not written yet", tone: "info" };
+  return { label: leadStatus(status).label, tone: leadStatus(status).tone };
 }
 
 export default function AuditsPage() {
@@ -22,7 +33,7 @@ export default function AuditsPage() {
     <>
       <PageHeader
         title="Audits"
-        description="Website & SEO audits. Every finding links to a stored screenshot, page capture or measurement."
+        description="Every lead with a website gets a quick check of its pages and speed. The best leads also get a full audit with screenshots. Each card shows whether the message is ready."
         actions={data && <span className="tabular text-sm text-muted-foreground">{data.total} audits</span>}
       />
       {isError ? (
@@ -48,13 +59,22 @@ export default function AuditsPage() {
                     // eslint-disable-next-line @next/next/no-img-element
                     <img src={fileUrl(a.desktop_path) ?? ""} alt="" className="size-full object-cover object-top transition-transform duration-500 group-hover:scale-[1.02]" />
                   ) : (
-                    <div className="flex size-full items-center justify-center text-xs text-muted-foreground">No screenshot</div>
+                    <div className="flex size-full flex-col items-center justify-center gap-1 px-6 text-center">
+                      <span className="text-sm font-medium">{a.kind === "quick" ? "Quick check" : "Full audit"}</span>
+                      <span className="text-xs text-muted-foreground">
+                        {a.kind === "quick" ? "The site was not opened in a browser, so there is no screenshot." : "No screenshot could be taken."}
+                      </span>
+                    </div>
                   )}
                 </div>
                 <div className="flex flex-1 flex-col gap-3 p-4">
                   <div className="min-w-0">
                     <p className="truncate font-medium">{a.business_name ?? a.url}</p>
                     <p className="truncate text-xs text-muted-foreground">{a.url}</p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <StatusPill tone={draftState(a.lead_status, a.has_draft).tone}>{draftState(a.lead_status, a.has_draft).label}</StatusPill>
+                    {a.desktop_path && <span className="text-xs text-muted-foreground">Full audit</span>}
                   </div>
                   <div className="grid grid-cols-4 gap-2 text-center">
                     {(["performance", "seo", "security", "design"] as const).map((k) => (

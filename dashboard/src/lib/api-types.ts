@@ -1274,6 +1274,12 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
+            /** Kind */
+            kind: string;
+            /** Lead Status */
+            lead_status: string;
+            /** Has Draft */
+            has_draft: boolean;
         };
         /** BudgetOut */
         BudgetOut: {
