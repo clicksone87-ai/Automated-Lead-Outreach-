@@ -12,5 +12,11 @@ const result = await postcss([tailwind({ base: root, optimize: true })]).process
   fs.readFileSync(from, "utf8"),
   { from, to: path.join(root, "styles.css") },
 );
-fs.writeFileSync(path.join(root, "styles.css"), result.css, "utf8");
+// The preview's own fonts (Poppins, SIL OFL, see fonts/OFL.txt), embedded as data so a preview
+// is one stylesheet and needs no network.
+const face = (file, weights) =>
+  `@font-face{font-family:"Studio Sans";font-style:normal;font-weight:${weights};font-display:swap;` +
+  `src:url(data:font/woff;base64,${fs.readFileSync(path.join(root, "fonts", file)).toString("base64")}) format("woff")}`;
+const fonts = face("studio-sans-Medium.woff", "100 500") + face("studio-sans-Bold.woff", "600 900");
+fs.writeFileSync(path.join(root, "styles.css"), fonts + result.css, "utf8");
 console.log(JSON.stringify({ bytes: result.css.length }));

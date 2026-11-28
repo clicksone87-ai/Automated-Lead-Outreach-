@@ -191,8 +191,10 @@ def build_content(
 ) -> dict[str, Any]:
     primary = colours[0] if colours else "#1d4ed8"
     accent = colours[1] if len(colours) > 1 else "#f59e0b"
-    heading = f'"{fonts[0]}", system-ui, sans-serif' if fonts else "system-ui, sans-serif"
-    body = f'"{fonts[1]}", system-ui, sans-serif' if len(fonts) > 1 else heading
+    # "Studio Sans" ships with the template, so a preview never falls back to a plain font.
+    fallback = '"Studio Sans", system-ui, sans-serif'
+    heading = f'"{fonts[0]}", {fallback}' if fonts else fallback
+    body = f'"{fonts[1]}", {fallback}' if len(fonts) > 1 else heading
     pages: list[dict[str, Any]] = [
         {"slug": "", "title": "Home", "sections": ["hero", "services", "about", "areas", "contact"]}
     ]

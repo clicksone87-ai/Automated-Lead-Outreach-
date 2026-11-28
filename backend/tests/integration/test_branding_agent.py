@@ -314,3 +314,36 @@ def test_logo_format_rejects_non_images() -> None:
     assert logo_format(b"\x00" * 100) is None
     huge: Any = b"\x89PNG" + b"0" * (3 * 1024 * 1024)
     assert logo_format(huge) is None
+
+
+async def test_no_llm_quota_left_still_makes_logos_and_passes_quality() -> None:
+    """Owner decision 2026-11-28: every matched lead gets its assets, quota or not."""
+    from app.orchestrator.quota import FreeQuotaExceededError  # noqa: PLC0415
+    from app.quality.agent import QualityCheckAgent  # noqa: PLC0415
+
+    class Exhausted:
+        name = "gemini"
+        is_mock = False
+
+        async def structured(self, *args: object, **kwargs: object) -> None:
+            raise FreeQuotaExceededError("gemini:daily(server)", 0, 0, 1)
+
+    lead_id = await _lead(website=None, competitor_audit=False)
+    settings = _settings()
+    adapters = build_adapters(settings)
+    adapters.fetcher, adapters.llm = _fetcher(), Exhausted()
+    async with session_scope() as s:
+        out = await runs.execute(
+            AgentContext(s, adapters, settings), BrandingAgent(browser_factory=FakeBrowser), lead_id
+        )
+    assert out.proceed and "3 logo concepts" in out.reason, out.reason
+    async with session_scope() as s:
+        rows = (
+            await s.execute(select(LogoConcept).where(LogoConcept.lead_id == lead_id))
+        ).scalars()
+        concepts = rows.all()
+        assert {c.typography["designer"] for c in concepts} == {"studio"}
+        checks = [
+            QualityCheckAgent._logo_checks(AgentContext(s, adapters, settings), c) for c in concepts
+        ]
+    assert all(c["passed"] for row in checks for c in row if c["name"] == "wording")

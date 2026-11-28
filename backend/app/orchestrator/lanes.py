@@ -52,6 +52,7 @@ from app.orchestrator.runs import last_success
 from app.orchestrator.steps import (
     FAST_LANE,
     FAST_TIMEOUTS,
+    FREE_ASSETS,
     FULL,
     HEAVY_GRAPH,
     HEAVY_LANE,
@@ -469,7 +470,10 @@ async def heavy_slots_left(session: AsyncSession, daily_limit: int) -> int:
     used = (
         await session.execute(
             select(func.count()).where(
-                Lead.lane_timings["heavy"]["queued"].astext >= today.isoformat()
+                Lead.lane_timings["heavy"]["queued"].astext >= today.isoformat(),
+                # The free asset backfill has its own limit and leaves these slots alone.
+                func.coalesce(Lead.lane_timings["heavy"]["requested_by"].astext, "")
+                != ASSET_BACKFILL,
             )
         )
     ).scalar_one()
@@ -583,6 +587,7 @@ async def send_to_heavy(lead_ids: Sequence[uuid.UUID], *, requested_by: str) -> 
 
 
 ASSET_KINDS = ("logo", "website")
+ASSET_BACKFILL = "asset_backfill"  # heavy jobs queued by the free backfill
 
 
 def steps_for_kinds(kinds: Iterable[str], *, has_site: bool) -> list[str]:
@@ -609,12 +614,15 @@ def suggested_kinds(services: Iterable[str]) -> list[str]:
 
 
 async def request_assets(
-    session: AsyncSession, lead_id: uuid.UUID, kinds: Iterable[str] | None = None
-) -> Lead:
+    session: AsyncSession, lead_id: uuid.UUID, kinds: Iterable[str] | None = None,
+    *, free: bool = False,
+) -> Lead:  # fmt: skip
     """The dashboard's "Generate assets" button. A person chose this lead, so the daily
     heavy-lane limit does not apply (free-tier caps still do), and a lead whose brief needs no
     logo or preview (e.g. SEO only) gets them added: logo, website, and an audit if it has a site.
-    With `kinds` (Manual outreach's "Prepare assets") exactly the chosen assets are made."""
+    With `kinds` (Manual outreach's "Prepare assets") exactly the chosen assets are made.
+    `free` (the automatic backfill) skips the full audit and spends no Gemini or search
+    credits."""
     lead = await session.get(Lead, lead_id)
     if lead is None:
         raise KeyError(lead_id)
@@ -642,6 +650,8 @@ async def request_assets(
         if not chosen:
             raise AssetsRequestError(f"choose at least one of: {', '.join(ASSET_KINDS)}")
         # Only what the person chose: heavy steps they did not pick are dropped from the brief.
+        if free:
+            chosen = [s for s in chosen if s != "audit"]
         agents = [s for s in agents if s not in HEAVY_STEPS] + chosen
     else:
         wanted = list(EXTRA_ON_REQUEST)
@@ -649,7 +659,9 @@ async def request_assets(
             wanted.insert(0, "audit")
         agents += [step for step in wanted if step not in agents]
     brief.data = {**brief.data, "agents_to_run": [s for s in PIPELINE_ORDER if s in agents]}
-    set_state(lead, "queued", "requested from the dashboard", requested=True)
+    lead.pipeline_state = {**(lead.pipeline_state or {}), FREE_ASSETS: free}
+    set_state(lead, "queued", "prepared automatically" if free else "requested from the dashboard",
+              requested=True)  # fmt: skip
     await session.flush()
     return lead
 

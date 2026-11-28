@@ -283,3 +283,74 @@ async def test_reopen_no_contact_reruns_only_leads_with_a_known_need() -> None:
         still = await s.get(Lead, unknown)
         assert still is not None and still.status == LeadStatus.NOT_USEFUL
         assert await reopen_no_contact(s) == []  # idempotent
+
+
+async def test_drafted_files_download_as_one_zip() -> None:
+    import io  # noqa: PLC0415
+    import zipfile  # noqa: PLC0415
+
+    from app.adapters.registry import get_adapters  # noqa: PLC0415
+    from app.main import create_app  # noqa: PLC0415
+
+    lead_id = await _lead(services=["logo", "website"], status=LeadStatus.AWAITING_APPROVAL)
+    storage = get_adapters().storage
+    logo = storage.save_bytes(f"tests/{lead_id}/logo.png", b"\x89PNG logo")
+    shot = storage.save_bytes(f"tests/{lead_id}/shot.png", b"\x89PNG shot")
+    async with session_scope() as s:
+        s.add(Proposal(lead_id=lead_id, version=1, language="en", subject="s", body_html="<p>x</p>",
+                       body_text="x", approval_status=ApprovalStatus.PENDING,
+                       attachments=[{"kind": "logo", "filename": "logo.png", "path": logo},
+                                    {"kind": "preview", "filename": "logo.png", "path": shot},
+                                    {"kind": "outside", "filename": "x", "path": "../../etc/passwd"}]))  # fmt: skip
+    transport = httpx.ASGITransport(app=create_app())
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        r = await client.get(f"/api/leads/{lead_id}/files.zip")
+        none = await client.get(f"/api/leads/{uuid.uuid4()}/files.zip")
+    assert r.status_code == 200 and r.headers["content-type"] == "application/zip"
+    assert "Leeds-Joinery-clicksone-drafts.zip" in r.headers["content-disposition"]
+    with zipfile.ZipFile(io.BytesIO(r.content)) as zf:
+        # same names kept apart; a path outside the data folder is never read
+        assert sorted(zf.namelist()) == ["logo-1.png", "logo.png"]
+        assert zf.read("logo.png") == b"\x89PNG logo"
+    assert none.status_code == 404
+
+
+async def test_manual_leads_get_free_assets_automatically() -> None:
+    """Logos and website previews are prepared ahead for leads a person reaches by hand, a few
+    at a time, without the full audit; an unchecked contact route still waits to be confirmed."""
+    from app.db.models import Brief  # noqa: PLC0415
+    from app.orchestrator import lanes  # noqa: PLC0415
+    from app.orchestrator.steps import FREE_ASSETS  # noqa: PLC0415
+    from app.services import manual_outreach  # noqa: PLC0415
+
+    items = []
+    for _ in range(3):
+        lead_id = await _lead(services=["logo", "website"], status=LeadStatus.AWAITING_APPROVAL)
+        async with session_scope() as s:
+            lead = await s.get(Lead, lead_id)
+            assert lead is not None
+            lead.pipeline_state = {"contact_id": str(uuid.uuid4())}
+            s.add(Brief(lead_id=lead_id, data={"agents_to_run": ["audit", "proposal"]}))
+            item = ManualOutreach(lead_id=lead_id, channel="contact_form",
+                                  post_link="https://biz.example/contact", drafts={"dm": "Hi"})  # fmt: skip
+            s.add(item)
+            await s.flush()
+            items.append((lead_id, item.id))
+    async with session_scope() as s:
+        assert await manual_outreach.backfill_assets(s, daily_limit=0) == []
+        picked = await manual_outreach.backfill_assets(s, daily_limit=100)
+    assert len(picked) == manual_outreach.BACKFILL_IN_FLIGHT
+    async with session_scope() as s:
+        lead = await s.get(Lead, picked[0])
+        brief = await s.get(Brief, picked[0])
+        [item] = [x for x in await manual_outreach.list_queue(s) if x["lead_id"] == picked[0]]
+    assert lead is not None and lead.pipeline_state[FREE_ASSETS] is True
+    assert brief is not None and "audit" not in brief.data["agents_to_run"]
+    assert {"branding", "website_builder", "quality_check"} <= set(brief.data["agents_to_run"])
+    assert item["assets_requested"]["by"] == "auto" and item["step"] == "confirm_contact"
+    for lead_id in picked:  # as the scheduler does after queueing them
+        await lanes.mark([lead_id], "heavy", queued=datetime.now(UTC).isoformat(),
+                         requested_by=lanes.ASSET_BACKFILL)  # fmt: skip
+    async with session_scope() as s:
+        assert await manual_outreach.backfill_assets(s, daily_limit=100) == []  # two in flight
+        assert await lanes.heavy_slots_left(s, 10) == 10  # the top-lead limit is untouched

@@ -19,8 +19,9 @@ import uuid
 from collections.abc import Iterable
 from datetime import UTC, datetime, timedelta
 from typing import Any
+from urllib.parse import urlsplit
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.adapters.gmail import compose_url
@@ -41,6 +42,7 @@ from app.db.models import (
 )
 from app.orchestrator import lanes
 from app.services import activity, runtime_settings, trash
+from app.services.families import SOCIAL, family_for
 from app.services.not_useful_leads import working
 
 FIND_CONTACT = str(ContactType.FIND_CONTACT)
@@ -140,6 +142,18 @@ async def sync_queue(session: AsyncSession) -> int:
 # ── reading the queue ───────────────────────────────────────────────────────
 
 
+SOCIAL_HOSTS = ("facebook.com", "instagram.com", "tiktok.com", "x.com", "twitter.com", "reddit.com",
+                "threads.net", "threads.com", "youtube.com", "linkedin.com")  # fmt: skip
+
+
+def is_social(source: str, link: str | None) -> bool:
+    """Found on a social platform, or reached through one."""
+    if family_for(source) == SOCIAL:
+        return True
+    host = (urlsplit(link or "").hostname or "").lower()
+    return any(host == h or host.endswith("." + h) for h in SOCIAL_HOSTS)
+
+
 async def _latest_proposal(session: AsyncSession, lead_id: uuid.UUID) -> Proposal | None:
     return (
         await session.execute(
@@ -199,6 +213,8 @@ def _next_step(item: ManualOutreach, progress: dict[str, Any] | None) -> str:
         return str(item.status)
     if item.channel == FIND_CONTACT and item.contact_confirmed_at is None:
         return "find_contact"
+    if item.contact_confirmed_at is None:
+        return "confirm_contact"  # assets made ahead wait until the route is checked
     if progress is not None:
         status = progress["status"]
         if status in ("queued", "running"):
@@ -206,9 +222,7 @@ def _next_step(item: ManualOutreach, progress: dict[str, Any] | None) -> str:
         if status == "done":
             return "ready_to_send"
         return "assets_failed"
-    if item.contact_confirmed_at is not None:
-        return "prepare_assets"
-    return "confirm_contact"
+    return "prepare_assets"
 
 
 async def _item_out(
@@ -229,6 +243,8 @@ async def _item_out(
         "country": lead.country,
         "services": services,
         "channel": item.channel,
+        # Social media leads are grouped apart in the dashboard.
+        "social": is_social(lead.source, item.post_link),
         "post_link": item.post_link,
         "comment": drafts.get("comment", ""),
         "dm": drafts.get("dm", ""),
@@ -453,6 +469,72 @@ async def prepare_assets(
                         lead_id=lead.id)  # fmt: skip
     await session.flush()
     return await _item_out(session, item, lead, business)
+
+
+BACKFILL_IN_FLIGHT = 2  # heavy jobs queued at once: real requests never wait behind many
+
+
+async def backfill_assets(session: AsyncSession, *, daily_limit: int) -> list[uuid.UUID]:
+    """Pick manual-outreach leads that still have no logo or website preview and set them up
+    for a free asset run (in-house logos when needed, Groq copy, no Gemini or search credits).
+    The person then only downloads the files and sends. Returns the lead ids to queue."""
+    if daily_limit <= 0:
+        return []
+    now = datetime.now(UTC)
+    today = now.replace(hour=0, minute=0, second=0, microsecond=0).isoformat()
+    heavy = Lead.lane_timings["heavy"]
+    mine = func.coalesce(heavy["requested_by"].astext, "") == lanes.ASSET_BACKFILL
+    queued_today = (
+        await session.execute(select(func.count()).where(mine, heavy["queued"].astext >= today))
+    ).scalar_one()
+    unfinished = (
+        await session.execute(select(Lead).where(mine, heavy["finished"].astext.is_(None)))
+    ).scalars()
+    running = [
+        lead
+        for lead in unfinished
+        if lanes.heavy_in_progress((lead.lane_timings or {}).get("heavy") or {}, now)
+    ]
+    room = min(BACKFILL_IN_FLIGHT - len(running), daily_limit - int(queued_today))
+    if room <= 0:
+        return []
+    rows = (
+        await session.execute(
+            select(ManualOutreach, Lead, Business)
+            .join(Lead, Lead.id == ManualOutreach.lead_id)
+            .outerjoin(Business, Business.id == Lead.business_id)
+            .where(
+                ManualOutreach.status == ManualOutreachStatus.PENDING,
+                ManualOutreach.assets_requested.is_(None),
+                Lead.status.in_([str(x) for x in lanes.HEAVY_READY]),
+                working(),
+            )
+            .order_by(Lead.intent_score.desc().nulls_last(), Lead.created_at.desc())
+            .limit(room * 20)
+        )
+    ).all()
+    picked: list[uuid.UUID] = []
+    for item, lead, business in rows:
+        if len(picked) >= room:
+            break
+        kinds = lanes.suggested_kinds(lead.service_needed or [])
+        if not kinds or lead.id in picked:
+            continue
+        try:
+            await lanes.request_assets(session, lead.id, kinds=kinds, free=True)
+        except (lanes.AssetsRequestError, KeyError):
+            continue
+        has_site = business is not None and bool(business.domain or business.has_website)
+        steps = lanes.steps_for_kinds(kinds, has_site=has_site)
+        item.assets_requested = {
+            "kinds": kinds,
+            "steps": [s for s in steps if s != "audit"],
+            "at": now.isoformat(),
+            "by": "auto",
+        }
+        picked.append(lead.id)
+    await session.flush()
+    return picked
 
 
 async def mark_sent(session: AsyncSession, item_id: uuid.UUID, by: str) -> dict[str, object] | None:

@@ -22,6 +22,7 @@ dependencies = [
   "trafilatura>=1.12",
   "feedparser>=6.0",
   "pillow>=10.4",
+  "fonttools>=4.55",
   "lingua-language-detector>=2.0",
   "pyyaml>=6.0",
   "phonenumbers>=8.13",
@@ -80,7 +81,7 @@ warn_unused_ignores = true
 exclude = ["app/db/migrations/"]
 
 [[tool.mypy.overrides]]
-module = ["feedparser.*", "trafilatura.*", "arq.*", "lingua.*", "tldextract.*", "holidays.*", "phonenumbers.*", "sse_starlette.*", "langgraph.*", "lxml.*"]
+module = ["feedparser.*", "trafilatura.*", "arq.*", "lingua.*", "tldextract.*", "holidays.*", "phonenumbers.*", "sse_starlette.*", "langgraph.*", "lxml.*", "fontTools.*"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]

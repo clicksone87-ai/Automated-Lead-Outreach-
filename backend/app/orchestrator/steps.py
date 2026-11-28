@@ -11,6 +11,9 @@ FAST_LANE: tuple[str, ...] = tuple(s for s in PIPELINE_ORDER if s not in HEAVY_S
 #: The heavy lane ends by redrafting the proposal with its assets.
 HEAVY_LANE: tuple[str, ...] = (*HEAVY_STEPS, "proposal", "outreach")
 FULL: tuple[str, ...] = PIPELINE_ORDER
+#: lead.pipeline_state key: this heavy run makes assets without spending Gemini or search
+#: credits (the backfill for leads a person reaches by hand).
+FREE_ASSETS = "free_assets"
 
 #: The heavy lane as run: audit and branding are independent, so they run side by side.
 HEAVY_GRAPH: tuple[str | tuple[str, ...], ...] = (

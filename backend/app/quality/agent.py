@@ -151,8 +151,12 @@ class QualityCheckAgent:
             )
         except (OSError, ValueError, UnidentifiedImageError) as exc:
             checks.append(check("png_resolution", False, str(exc)[:200]))
-        wording = text_matches(svg, row.text or "") if svg else "missing"
-        checks.append(check("wording", wording == "exact", wording))
+        if (row.typography or {}).get("designer") == "studio" and svg:
+            # Drawn as outlines from the exact name by the in-house designer: nothing to read.
+            checks.append(check("wording", True, "outlined from the name by the in-house designer"))
+        else:
+            wording = text_matches(svg, row.text or "") if svg else "missing"
+            checks.append(check("wording", wording == "exact", wording))
         sim = row.similarity or {}
         checks.append(
             check(

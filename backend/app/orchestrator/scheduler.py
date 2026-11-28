@@ -26,7 +26,15 @@ from app.orchestrator.queue import (
     enqueue_source,
     redis_settings,
 )
-from app.services import auto_draft, backup, cache, outreach_jobs, runtime_settings, sending
+from app.services import (
+    auto_draft,
+    backup,
+    cache,
+    manual_outreach,
+    outreach_jobs,
+    runtime_settings,
+    sending,
+)
 from app.services.reddit_retention import expire_reddit_text
 
 logger = logging.getLogger(__name__)
@@ -94,6 +102,16 @@ async def draft_sweep(ctx: dict[str, Any]) -> int:
         if not sender_placeholders(get_settings()):
             due += [lid for lid in await lanes.held_for_sender(session) if lid not in due]
     return await lanes.enqueue_drafts(due)
+
+
+async def asset_backfill(ctx: dict[str, Any]) -> int:
+    """Logos and website previews for leads a person reaches by hand, a few at a time."""
+    async with session_scope() as session:
+        rs = await runtime_settings.load(session)
+        picked = await manual_outreach.backfill_assets(
+            session, daily_limit=rs.asset_backfill_daily_limit
+        )
+    return await lanes.send_to_heavy(picked, requested_by=lanes.ASSET_BACKFILL)
 
 
 async def heavy_picker(ctx: dict[str, Any]) -> int:
@@ -206,6 +224,9 @@ class SchedulerSettings:
         cron(follow_ups, minute={33}),
         cron(weekly_report, weekday={0}, hour={6}, minute={30}),
         cron(osm_sweep_tick, minute={7, 22, 37, 52}),
+        # The day's search starts on the dot: 07:00 Pakistan time is 02:00 UTC.
+        cron(osm_sweep_tick, name="osm_sweep_daily_start", hour={2}, minute={0}),
+        cron(asset_backfill, minute=set(range(1, 60, 3))),
         cron(geonames_refresh, hour={2}, minute={41}),
         cron(heartbeat, minute=set(range(60))),
         cron(refresh_balances, hour=set(range(0, 24, 2)), minute={17}),

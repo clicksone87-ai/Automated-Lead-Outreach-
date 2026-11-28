@@ -22,6 +22,7 @@ SVG_NS = "http://www.w3.org/2000/svg"
 MONO_INK = "#111827"
 WHITE = "#ffffff"
 DARK_LUMINANCE = 0.35
+DIM_LUMINANCE = 0.1  # saturated colours darker than this are lifted on dark backgrounds
 NEUTRAL_SATURATION = 0.4
 COLOUR_ATTRS = ("fill", "stroke", "stop-color")
 SHAPES = {"path", "rect", "circle", "ellipse", "polygon", "polyline", "line"}
@@ -69,6 +70,13 @@ def saturation(colour: str) -> float:
     return (hi - lo) / (2 - hi - lo) if light > 0.5 else (hi - lo) / (hi + lo)
 
 
+def _lighten(colour: str, mix: float = 0.45) -> str:
+    """The same hue mixed with white, readable on a dark background."""
+    r, g, b = (int(colour[i : i + 2], 16) for i in (1, 3, 5))
+    r, g, b = (round(c + (255 - c) * mix) for c in (r, g, b))
+    return f"#{r:02x}{g:02x}{b:02x}"
+
+
 def _parse(svg: str) -> etree._Element:
     parser = etree.XMLParser(resolve_entities=False, no_network=True, load_dtd=False)
     return etree.fromstring(svg.encode(), parser=parser)
@@ -114,7 +122,9 @@ def reversed_(svg: str) -> str:
         dark, lum = luminance(h) < DARK_LUMINANCE, luminance(h)
         # Neutral dark ink (black, charcoal, grey) turns white; saturated brand colours stay
         # unless they are nearly black and would vanish on a dark background.
-        return WHITE if dark and (saturation(h) < NEUTRAL_SATURATION or lum < 0.03) else h
+        if dark and (saturation(h) < NEUTRAL_SATURATION or lum < 0.03):
+            return WHITE
+        return _lighten(h) if lum < DIM_LUMINANCE else h
 
     return _recolour(svg, flip, WHITE)
 

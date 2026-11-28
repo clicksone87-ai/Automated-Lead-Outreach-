@@ -80,6 +80,9 @@ class RuntimeSettings(BaseModel):
     # Emails with a verified address go straight to Gmail Drafts; a person still presses
     # Send in Gmail (off = every email waits in the approval queue first)
     gmail_auto_draft: bool = True
+    # Manual-outreach leads whose logo and preview are prepared automatically each day
+    # (free: no Gemini or search credits); 0 = off
+    asset_backfill_daily_limit: int = Field(default=150, ge=0, le=1000)
     # Heavy lane (logos, website preview, full audit): leads picked per day, minimum intent
     heavy_lane_daily_limit: int = Field(default=10, ge=0, le=200)
     heavy_lane_min_score: int = Field(default=60, ge=0, le=100)

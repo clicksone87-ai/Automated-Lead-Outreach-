@@ -14,7 +14,7 @@ from typing import Any, ClassVar
 
 from sqlalchemy import select
 
-from app.adapters.llm import LLMRequest
+from app.adapters.llm import LLMRequest, spare_primary
 from app.agents.branding.agent import logo_text
 from app.agents.discovery.base import industry_keywords
 from app.agents.discovery.sources._html import main_text
@@ -45,6 +45,7 @@ from app.db.models import (
 )
 from app.orchestrator.agents import AgentContext, AgentOutcome, register
 from app.orchestrator.errors import TransientAgentError
+from app.orchestrator.steps import FREE_ASSETS
 from app.policy.engine import PolicyEngine
 from app.services import runtime_settings
 from app.services.email_links import preview_id_for, preview_url
@@ -94,7 +95,8 @@ class WebsiteBuilderAgent:
             else PreviewMode.NEW
         )
         facts, site_ev = await self._facts(ctx, lead, business, brief, profile)
-        copy = await ctx.adapters.llm.structured(
+        writer = spare_primary(ctx.adapters.llm, bool(lead.pipeline_state.get(FREE_ASSETS)))
+        copy = await writer.structured(
             s,
             LLMRequest(
                 agent=self.name,

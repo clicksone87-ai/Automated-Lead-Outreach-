@@ -18,10 +18,11 @@ from typing import Any, ClassVar
 from PIL import Image, UnidentifiedImageError
 from sqlalchemy import select
 
+from app.adapters.base import AdapterUnavailableError
 from app.adapters.fetcher import FetchError, RobotsDisallowedError
 from app.adapters.llm import LLMOutputError, LLMRequest
 from app.agents.audit.browser import GuardedBrowser
-from app.agents.branding import logo_sets
+from app.agents.branding import logo_sets, studio
 from app.agents.branding.extract import BrandExtraction, extract
 from app.agents.branding.logos import (
     STYLES,
@@ -44,6 +45,9 @@ from app.db.models import (
 )
 from app.db.session import session_scope
 from app.orchestrator.agents import AgentContext, AgentOutcome, register
+from app.orchestrator.budget import BudgetExceededError
+from app.orchestrator.errors import TransientAgentError
+from app.orchestrator.steps import FREE_ASSETS
 from app.policy.engine import PolicyEngine
 from app.quality.images import compare
 from app.services import evidence
@@ -212,6 +216,9 @@ class BrandingAgent:
         ]
         industry = profile.industry or "local business"
         references = await self._reference_logos(ctx, profile)
+        # Designed in code when the free LLM quota is used up, or for the free asset backfill.
+        in_house = studio.specs(text, industry=f"{industry} {profile.brand_name or ''}", colours=colours,
+                                seed=lead.id.hex, language=language)  # fmt: skip
         jobs = [
             (
                 variant,
@@ -234,7 +241,7 @@ class BrandingAgent:
         # rendering and saving stay sequential on this session and one browser.
         specs = await within_budget(
             [
-                self._spec(ctx, lead, task=task, style=style, mock=mock)
+                self._spec(ctx, lead, task=task, style=style, mock=mock, fallback=in_house[style])
                 for _, style, task, mock in jobs
             ],
             LOGO_PHASE_BUDGET_S,
@@ -265,9 +272,13 @@ class BrandingAgent:
         return made
 
     async def _spec(
-        self, ctx: AgentContext, lead: Lead, *, task: str, style: str, mock: dict[str, Any]
-    ) -> tuple[LogoSpec | None, str | None, int]:
-        """Ask the model for one concept (one repair attempt). Own session: runs concurrently."""
+        self, ctx: AgentContext, lead: Lead, *, task: str, style: str, mock: dict[str, Any],
+        fallback: studio.StudioSpec,
+    ) -> tuple[LogoSpec | None, str | None, int]:  # fmt: skip
+        """Ask the model for one concept (one repair attempt); the in-house design stands in
+        when there is no quota left or the model's answer is unusable. Own session: concurrent."""
+        if lead.pipeline_state.get(FREE_ASSETS):
+            return fallback, sanitize_svg(fallback.svg), 0
         spec: LogoSpec | None = None
         attempts = 0
         for attempts in (1, 2):
@@ -289,7 +300,10 @@ class BrandingAgent:
                 return spec, sanitize_svg(spec.svg), attempts
             except (LLMOutputError, SvgRejectedError) as exc:
                 logger.info("logo %s attempt %d rejected: %s", style, attempts, exc)
-        return spec, None, attempts
+            except (BudgetExceededError, AdapterUnavailableError, TransientAgentError) as exc:
+                logger.info("logo %s designed in house: %s", style, exc)
+                break
+        return fallback, sanitize_svg(fallback.svg), attempts
 
     async def _save_concept(
         self,
@@ -335,6 +349,7 @@ class BrandingAgent:
                 "style": style,
                 "rationale": spec.rationale,
                 "png_512": png_paths[512],
+                "designer": "studio" if isinstance(spec, studio.StudioSpec) else "llm",
             },
             "language": language,
             "text": text,
@@ -563,7 +578,8 @@ class BrandingAgent:
             await ctx.session.execute(select(Audit).where(Audit.lead_id == lead.id))
         ).scalar_one_or_none()
         domains = [c["domain"] for c in (audit.competitor_comparison if audit else [])]
-        if not domains:
+        # The free backfill spends no search credits on competitor research.
+        if not domains and not lead.pipeline_state.get(FREE_ASSETS):
             domains = await competitor_domains(
                 ctx.session, ctx.adapters.search, business, brief, agent=self.name
             )
