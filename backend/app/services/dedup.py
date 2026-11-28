@@ -179,6 +179,9 @@ class BusinessCandidate:
     has_website: bool | None = None
     #: False for identities that must match exactly (e.g. platform handles)
     allow_fuzzy: bool = True
+    #: What fuzzy matching compares, when it must differ from the shown name (a platform
+    #: person keeps the platform in it so a registry company never merges into them)
+    match_name: str | None = None
 
 
 @dataclass(slots=True)
@@ -260,7 +263,7 @@ async def resolve_business(session: AsyncSession, c: BusinessCandidate) -> Match
 
 async def create_business(session: AsyncSession, c: BusinessCandidate) -> Business:
     """A new business record for the candidate (callers have already looked for a match)."""
-    norm = normalize_name(c.name)
+    norm = normalize_name(c.match_name or c.name)
     business = Business(
         name=c.name.strip()[:300],
         normalized_name=norm[:300],

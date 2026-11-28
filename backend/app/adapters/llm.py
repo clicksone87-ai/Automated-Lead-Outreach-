@@ -48,6 +48,12 @@ class LLMRequest:
     lane: str | None = None
 
 
+def spare_primary(llm: Any, free: bool) -> Any:
+    """For free asset runs: the text fallback provider (Groq) writes, keeping the primary's
+    quota (logos, vision) for the top leads."""
+    return getattr(llm, "fallback", llm) if free else llm
+
+
 class LLMAdapter(Protocol):
     name: ClassVar[str]
     is_mock: ClassVar[bool]

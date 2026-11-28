@@ -135,6 +135,26 @@ class GmailEmail:
             with contextlib.suppress(OSError, imaplib.IMAP4.error):
                 imap.logout()
 
+    def _trash_draft(self, message_id: str) -> bool:
+        imap = self._imap_factory(*self._imap)
+        try:
+            imap.login(self.sender, self._password)
+            folder = _drafts_folder(imap)
+            imap.select(f'"{folder}"')
+            _, data = imap.search(None, "HEADER", "Message-ID", f'"{message_id}"')
+            found = data[0].split() if data and data[0] else []
+            for number in found:
+                imap.store(number, "+X-GM-LABELS", "\\Trash")  # recoverable for 30 days
+            return bool(found)
+        finally:
+            with contextlib.suppress(OSError, imaplib.IMAP4.error):
+                imap.logout()
+
+    async def trash_draft(self, message_id: str) -> bool:
+        """Move our own unsent draft to the Gmail Trash; False when it is not in Drafts
+        any more (the person edited or sent it)."""
+        return await asyncio.to_thread(self._trash_draft, message_id)
+
     def check_login(self) -> str:
         """Log in and find the Drafts folder; changes nothing (provider check)."""
         imap = self._imap_factory(*self._imap)

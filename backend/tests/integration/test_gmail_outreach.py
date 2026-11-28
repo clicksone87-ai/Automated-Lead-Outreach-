@@ -441,3 +441,64 @@ async def test_compose_links_become_real_drafts_once_the_app_password_is_set(
     _, _, raw = FakeImap.instances[0].appended[0]
     msg = email.message_from_bytes(raw, policy=policy.default)
     assert len(list(msg.iter_attachments())) >= 2  # the files the compose link could not carry
+
+
+async def test_drafts_of_an_old_sender_address_are_redrafted_into_the_current_account(
+    tmp_path: Path,
+) -> None:
+    from app.services.sending import upgrade_compose_links  # noqa: PLC0415
+
+    _, outcome = await _drafted_lead(tmp_path, _gmail())
+    assert outcome.status == LeadStatus.AWAITING_SEND
+    moved = GmailEmail("hello@newdomain.example", "pw", delivery="draft", imap_factory=FakeImap,
+                       smtp_factory=FakeSmtp)  # fmt: skip
+    settings = _gmail_settings(tmp_path)
+    adapters = build_adapters(settings)
+    adapters.email = _gmail()  # same account: nothing to redo
+    async with session_scope() as s:
+        assert await upgrade_compose_links(s, settings, adapters) == 0
+    adapters.email = moved
+    async with session_scope() as s:
+        assert await upgrade_compose_links(s, settings, adapters) == 1
+        m = (await s.execute(select(Message))).scalar_one()
+    assert m.provider_id and m.provider_id.endswith("@newdomain.example>")
+
+
+class TrashingImap(FakeImap):
+    """A Drafts folder where our draft can be found by Message-ID and moved to the Trash."""
+
+    trashed: list[tuple[str, str]] = []
+
+    def select(self, folder: str) -> tuple[str, list[bytes]]:
+        return "OK", [b"1"]
+
+    def search(self, charset: Any, *criteria: str) -> tuple[str, list[bytes]]:
+        return "OK", [b"3"]
+
+    def store(self, number: bytes, command: str, flags: str) -> tuple[str, list[bytes]]:
+        TrashingImap.trashed.append((command, flags))
+        return "OK", [b""]
+
+
+async def test_a_draft_signed_with_an_invented_name_is_replaced(tmp_path: Path) -> None:
+    from app.db.models import Proposal  # noqa: PLC0415
+    from app.services.fix_signatures import fix_signatures  # noqa: PLC0415
+
+    TrashingImap.trashed.clear()
+    lead_id, _ = await _drafted_lead(tmp_path, _gmail())
+    async with session_scope() as s:
+        p = (await s.execute(select(Proposal).where(Proposal.lead_id == lead_id))).scalar_one()
+        p.draft = {**p.draft, "signoff": "Best regards, Alex"}
+    settings = _gmail_settings(tmp_path)
+    adapters = build_adapters(settings)
+    adapters.email = GmailEmail(SENDER, "app-pass", delivery="draft", imap_factory=TrashingImap,
+                                smtp_factory=FakeSmtp)  # fmt: skip
+    async with session_scope() as s:
+        counts = await fix_signatures(s, settings, adapters)
+    assert counts == {"proposals": 1, "gmail_drafts_replaced": 1, "gmail_drafts_left": 0}
+    assert TrashingImap.trashed == [("+X-GM-LABELS", r"\Trash")]  # recoverable, not deleted
+    async with session_scope() as s:
+        p = (await s.execute(select(Proposal).where(Proposal.lead_id == lead_id))).scalar_one()
+        m = (await s.execute(select(Message))).scalar_one()
+    assert p.draft["signoff"] == "Kind regards,"
+    assert "Alex" not in p.body_text and "Alex" not in (m.body_text or "")

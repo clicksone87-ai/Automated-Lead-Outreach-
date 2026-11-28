@@ -245,6 +245,8 @@ async def test_seller_post_rejected_and_platform_identity_exact() -> None:
         assert row is not None and row.not_useful_reason == "low_intent"
         biz = await s.get(Business, row.business_id)  # type: ignore[union-attr, arg-type]
         assert (biz.registry_source, biz.registry_number) == ("handle:reddit", "designer_dave")  # type: ignore[union-attr]
+        # the shown name carries no internal source tag; matching keeps the platform
+        assert (biz.name, biz.normalized_name) == ("designer_dave", "designer dave reddit")  # type: ignore[union-attr]
 
 
 class _LyingLLM:

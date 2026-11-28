@@ -1,4 +1,4 @@
-"""Command line: python -m app.cli {seed|run-cycle|run-source KEY|run-lead ID|backup|check-providers|account-status|purge-demo|clean-leads [--dry-run]|map-not-useful|reopen-markets [--dry-run]|reopen-no-contact [--dry-run]|geonames-refresh|osm-sweep [N]}."""
+"""Command line: python -m app.cli {seed|run-cycle|run-source KEY|run-lead ID|backup|check-providers|account-status|purge-demo|clean-leads [--dry-run]|map-not-useful|reopen-markets [--dry-run]|reopen-no-contact [--dry-run]|fix-signatures [--dry-run]|geonames-refresh|osm-sweep [N]}."""
 
 from __future__ import annotations
 
@@ -204,6 +204,16 @@ async def _clean_leads(dry_run: bool) -> dict[str, object]:
     return {"dry_run": dry_run, **result.as_dict()}
 
 
+async def _fix_signatures(dry_run: bool) -> dict[str, object]:
+    """Replace model-written sign-offs and placeholders in current drafts."""
+    from app.adapters.registry import get_adapters  # noqa: PLC0415
+    from app.services.fix_signatures import fix_signatures  # noqa: PLC0415
+
+    async with session_scope() as session:
+        counts = await fix_signatures(session, get_settings(), get_adapters(), dry_run=dry_run)
+    return {"dry_run": dry_run, **counts}
+
+
 async def _reopen_markets(dry_run: bool) -> dict[str, object]:
     """Open leads parked under the old target-country rule, or for a language without
     templates (now drafted in English), and send them to the fast lane."""
@@ -268,6 +278,7 @@ def main(argv: list[str] | None = None) -> int:
             "map-not-useful",
             "reopen-markets",
             "reopen-no-contact",
+            "fix-signatures",
         ],
     )
     parser.add_argument(
@@ -278,7 +289,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--dry-run",
         action="store_true",
-        help="clean-leads / reopen-markets / reopen-no-contact: count the leads, change nothing",
+        help="clean-leads / reopen-markets / reopen-no-contact / fix-signatures: count, change nothing",
     )
     args = parser.parse_args(argv)
     if args.command in ("run-source", "run-lead") and not args.target:
@@ -297,6 +308,8 @@ def main(argv: list[str] | None = None) -> int:
         runner = lambda: _reopen_markets(args.dry_run)  # noqa: E731
     elif args.command == "reopen-no-contact":
         runner = lambda: _reopen_no_contact(args.dry_run)  # noqa: E731
+    elif args.command == "fix-signatures":
+        runner = lambda: _fix_signatures(args.dry_run)  # noqa: E731
     else:
         runner = {
             "seed": _seed,

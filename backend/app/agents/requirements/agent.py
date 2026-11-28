@@ -401,7 +401,8 @@ class RequirementsAgent:
         match = await resolve_business(
             s,
             BusinessCandidate(
-                name=f"{label} ({lead.source})",
+                name=label,  # shown on logos, previews and messages: no internal source tag
+                match_name=f"{label} {lead.source}",
                 registry_source=f"handle:{lead.source}",
                 registry_number=handle,
                 domain=website,

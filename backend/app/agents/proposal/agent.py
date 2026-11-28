@@ -14,8 +14,9 @@ from typing import Any, ClassVar, Self
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select, update
 
-from app.adapters.llm import LLMOutputError, LLMRequest
+from app.adapters.llm import LLMOutputError, LLMRequest, spare_primary
 from app.agents.contact_enrichment.agent import track_for_contact
+from app.config import Settings
 from app.db.models import (
     ApprovalStatus,
     Audit,
@@ -31,9 +32,10 @@ from app.db.models import (
 )
 from app.orchestrator import lanes
 from app.orchestrator.agents import AgentContext, AgentOutcome, register
+from app.orchestrator.steps import FREE_ASSETS
 from app.policy.engine import PolicyEngine
 from app.services import attachments as attachment_policy
-from app.services import auto_draft, runtime_settings
+from app.services import auto_draft, runtime_settings, signature
 from app.services.email_links import preview_id_for, preview_public_url, sender_props
 from app.services.manual_outreach import sync_queue
 from app.services.not_useful import NotUsefulReason
@@ -105,7 +107,33 @@ class ProposalDraft(BaseModel):
         )
 
 
+def _scrubbed(draft: ProposalDraft, language: str) -> ProposalDraft:
+    """Never the model's signature or placeholders: the real sender is added by code."""
+    return draft.model_copy(update={
+        "greeting": signature.clean(draft.greeting) or draft.greeting,
+        "intro": signature.clean(draft.intro),
+        "closing": signature.clean(draft.closing),
+        "signoff": signature.signoff(language),
+    })  # fmt: skip
+
+
+def _signed_track_b(settings: Settings, track_b: dict[str, Any]) -> dict[str, Any]:
+    """Comment, DM and form message signed with the real sender (website not in public
+    comments, where links are often removed)."""
+    sender = sender_props(settings)
+    name, url = str(sender.get("name") or ""), str(sender.get("portfolioUrl") or "")
+    return track_b | {
+        "comment": signature.signed(track_b.get("comment"), sender=name, limit=COMMENT_MAX),
+        "dm": signature.signed(track_b.get("dm"), sender=name, url=url, limit=DM_MAX),
+        "contact_form": signature.signed(
+            track_b.get("contact_form"), sender=name, url=url, limit=FORM_MAX
+        ),
+    }
+
+
 SYSTEM = (
+    "Never sign with a person's name, never add a sign-off line and never use placeholders "
+    "in brackets: the sender's signature is added afterwards. "
     "You write short, respectful cold outreach for a small web-design agency. Plain language, "
     "no hype, no pressure, no fake urgency, no flattery. Every factual statement about the "
     "recipient's website must be one of the provided findings, returned as a claim with its "
@@ -191,7 +219,9 @@ class ProposalAgent:
         problem = ""
         for attempt in (1, 2):
             try:
-                candidate = await ctx.adapters.llm.structured(
+                candidate = await spare_primary(
+                    ctx.adapters.llm, bool(lead.pipeline_state.get(FREE_ASSETS))
+                ).structured(
                     s,
                     LLMRequest(
                         agent=self.name,
@@ -228,7 +258,7 @@ class ProposalAgent:
                 continue
             unmapped = [c.text for c in candidate.claims if c.evidence_id not in allowed]
             if not unmapped:
-                draft = candidate
+                draft = _scrubbed(candidate, language)
                 break
             problem = f"claims without a provided evidence_id: {unmapped[:3]}"
             logger.info("proposal draft rejected (attempt %d): %s", attempt, problem)
@@ -279,8 +309,11 @@ class ProposalAgent:
         track_b = (
             None
             if track_b_route == "track_a"
-            else self._track_b(
-                draft, business.name, str(contact.type), contact.value or lead.source_url
+            else _signed_track_b(
+                ctx.settings,
+                self._track_b(
+                    draft, business.name, str(contact.type), contact.value or lead.source_url
+                ),
             )
         )
 

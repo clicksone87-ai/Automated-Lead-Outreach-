@@ -11,7 +11,7 @@ from datetime import UTC, datetime, time, timedelta
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import holidays
-from sqlalchemy import select
+from sqlalchemy import and_, literal, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -253,17 +253,20 @@ async def schedule(session: AsyncSession, *, proposal: Proposal, to: str, at: da
 async def upgrade_compose_links(
     session: AsyncSession, settings: Settings, adapters: Adapters, *, limit: int = 50
 ) -> int:
-    """Turn compose links made while no App Password was set into real Gmail drafts.
+    """Turn compose links made while no App Password was set, and drafts made under an earlier
+    sender address, into drafts of the current Gmail account.
 
-    A compose link carries only the text, so the person would have to attach the files by
-    hand; once drafts work, the same message (same idempotency key and Message row) goes into
-    Gmail Drafts with its attachments. Returns how many were upgraded.
+    A compose link carries only the text, and an old account's draft is not in today's Drafts
+    folder; the same message (same idempotency key and Message row) goes into Gmail Drafts with
+    its attachments. Returns how many were (re)drafted.
     """
     from app.services.email_links import LocalLinkError  # noqa: PLC0415
     from app.services.proposal_render import refresh_body  # noqa: PLC0415 (imports this module)
 
     if getattr(adapters.email, "delivery", None) != "draft":
         return 0
+    # Message-IDs carry the sender's domain (see the Gmail adapter's message_id).
+    domain = getattr(adapters.email, "sender", "").rsplit("@", 1)[-1]
     rows = (
         await session.execute(
             select(Message, Proposal, Lead)
@@ -272,7 +275,10 @@ async def upgrade_compose_links(
             .where(
                 Message.delivery_status == DeliveryStatus.DRAFTED,
                 Message.sent_at.is_(None),
-                Message.provider_id.like("compose:%"),
+                or_(
+                    Message.provider_id.like("compose:%"),
+                    and_(literal(bool(domain)), Message.provider_id.not_like(f"%@{domain}>")),
+                ),
                 Message.follow_up_number == 0,
             )
             .order_by(Message.created_at)
