@@ -248,3 +248,56 @@ async def schedule(session: AsyncSession, *, proposal: Proposal, to: str, at: da
     msg.delivery_status = DeliveryStatus.SCHEDULED
     await session.flush()
     return msg
+
+
+async def upgrade_compose_links(
+    session: AsyncSession, settings: Settings, adapters: Adapters, *, limit: int = 50
+) -> int:
+    """Turn compose links made while no App Password was set into real Gmail drafts.
+
+    A compose link carries only the text, so the person would have to attach the files by
+    hand; once drafts work, the same message (same idempotency key and Message row) goes into
+    Gmail Drafts with its attachments. Returns how many were upgraded.
+    """
+    from app.services.email_links import LocalLinkError  # noqa: PLC0415
+    from app.services.proposal_render import refresh_body  # noqa: PLC0415 (imports this module)
+
+    if getattr(adapters.email, "delivery", None) != "draft":
+        return 0
+    rows = (
+        await session.execute(
+            select(Message, Proposal, Lead)
+            .join(Proposal, Proposal.id == Message.proposal_id)
+            .join(Lead, Lead.id == Proposal.lead_id)
+            .where(
+                Message.delivery_status == DeliveryStatus.DRAFTED,
+                Message.sent_at.is_(None),
+                Message.provider_id.like("compose:%"),
+                Message.follow_up_number == 0,
+            )
+            .order_by(Message.created_at)
+            .limit(limit)
+        )
+    ).all()
+    upgraded = 0
+    for msg, proposal, lead in rows:
+        await refresh_body(session, settings, adapters, proposal, lead)
+        try:
+            email = outgoing(settings, adapters, lead=lead, to=msg.to_email,
+                             subject=msg.subject or proposal.subject, html=proposal.body_html,
+                             text=proposal.body_text, attachments=proposal.attachments,
+                             idempotency_key=msg.idempotency_key)  # fmt: skip
+        except LocalLinkError as exc:
+            logger.warning("compose link %s kept: %s", msg.id, exc)
+            continue
+        await quota.consume(session, "gmail", agent="outreach", lead_id=lead.id,
+                            description=f"draft from compose link: {email.subject}"[:200])  # fmt: skip
+        provider_id = await adapters.email.send(email)
+        msg.provider_id, msg.message_id_header = provider_id, provider_id
+        msg.subject, msg.body_text = email.subject, proposal.body_text
+        await activity.emit(session, "email_drafted", f"Proposal for {msg.to_email} is now in "
+                            "Gmail Drafts with its files: press Send, then Mark as sent",
+                            lead_id=lead.id, agent="outreach")  # fmt: skip
+        upgraded += 1
+    await session.flush()
+    return upgraded

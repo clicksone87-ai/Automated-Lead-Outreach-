@@ -416,3 +416,28 @@ async def test_zerobounce_error_falls_back_and_credits_read() -> None:
             s, "owner@acme.com", agent="t"
         )
     assert r.provider_status == "syntax_mx_ok"
+
+
+async def test_compose_links_become_real_drafts_once_the_app_password_is_set(
+    tmp_path: Path,
+) -> None:
+    from app.services.sending import upgrade_compose_links  # noqa: PLC0415
+
+    _, outcome = await _drafted_lead(tmp_path, GmailComposeLink(SENDER))
+    assert outcome.status == LeadStatus.AWAITING_SEND
+    settings = _gmail_settings(tmp_path)
+    adapters = build_adapters(settings)
+    adapters.email = GmailComposeLink(SENDER)  # still no App Password: nothing changes
+    async with session_scope() as s:
+        assert await upgrade_compose_links(s, settings, adapters) == 0
+    adapters.email = _gmail()
+    async with session_scope() as s:
+        assert await upgrade_compose_links(s, settings, adapters) == 1
+    async with session_scope() as s:
+        assert await upgrade_compose_links(s, settings, adapters) == 0  # done once
+        m = (await s.execute(select(Message))).scalar_one()
+    assert m.delivery_status == DeliveryStatus.DRAFTED and m.sent_at is None
+    assert m.provider_id and m.provider_id.startswith("<") and m.message_id_header == m.provider_id
+    _, _, raw = FakeImap.instances[0].appended[0]
+    msg = email.message_from_bytes(raw, policy=policy.default)
+    assert len(list(msg.iter_attachments())) >= 2  # the files the compose link could not carry
