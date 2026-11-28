@@ -525,6 +525,8 @@ async def backfill_assets(
         kinds = lanes.suggested_kinds(lead.service_needed or [])
         if not kinds or lead.id in picked:
             continue
+        if "logo" not in kinds:
+            kinds = ["logo", *kinds]  # designed in code at no cost; the preview uses it
         if "website" in kinds and llm_left <= BACKFILL_LLM_RESERVE:
             continue  # logos alone need no text calls; previews wait for tomorrow's quota
         try:
