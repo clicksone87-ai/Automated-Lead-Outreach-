@@ -1,12 +1,14 @@
 "use client";
 
-import { Check, ExternalLink, Mail, Paperclip, Send } from "lucide-react";
+import { Check, CheckCircle2, ExternalLink, Mail, Paperclip, Send } from "lucide-react";
 import { PageHeader } from "@/components/common/page-header";
 import { SenderIdentityBanner } from "@/components/common/sender-banner";
 import { CardsSkeleton, EmptyState, ErrorState } from "@/components/common/states";
 import { StatusPill } from "@/components/common/status-pill";
+import { DraftFiles } from "@/components/outreach/draft-files";
 import { Button } from "@/components/ui/button";
 import { API_URL } from "@/lib/api";
+import { countryName } from "@/lib/format";
 import { type GmailOutboxItem, useGmailOutbox, useMarkSent } from "@/lib/outreach";
 
 const MODE: Record<string, string> = {
@@ -30,7 +32,7 @@ function formatMb(bytes: number): string {
   return mb >= 0.1 ? `${mb.toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1000))} KB`;
 }
 
-function OutboxCard({ item }: { item: GmailOutboxItem }) {
+function OutboxCard({ item, sender }: { item: GmailOutboxItem; sender: string }) {
   const markSent = useMarkSent();
   const href = safeGmailHref(item.open_url);
   return (
@@ -40,12 +42,21 @@ function OutboxCard({ item }: { item: GmailOutboxItem }) {
           <h2 className="font-semibold">{item.business_name ?? item.to_email}</h2>
           <p className="break-all text-sm text-muted-foreground">
             To {item.to_email}
-            {item.country ? ` · ${item.country}` : ""}
+            {item.country ? ` · ${countryName(item.country)}` : ""}
             {item.follow_up_number ? ` · follow-up ${item.follow_up_number}` : ""}
           </p>
         </div>
-        <StatusPill tone="info">{item.kind === "draft" ? "In Gmail Drafts" : "Compose link"}</StatusPill>
+        <StatusPill tone={item.kind === "draft" ? "success" : "info"}>{item.kind === "draft" ? "Draft reached Gmail" : "Compose link"}</StatusPill>
       </header>
+      {item.kind === "draft" && (
+        <p className="mb-3 flex items-start gap-2 rounded-md bg-success-soft px-3 py-2 text-sm text-success-soft-foreground">
+          <CheckCircle2 className="mt-0.5 size-4 shrink-0" aria-hidden />
+          <span>
+            In the Drafts folder of {sender || "your Gmail"}
+            {item.attachment_count > 0 ? `, with its ${item.attachment_count} ${item.attachment_count === 1 ? "file" : "files"} attached` : ""}. Check it in Gmail, press Send there, then mark it as sent here.
+          </span>
+        </p>
+      )}
       <p className="mb-2 text-sm font-medium">{item.subject}</p>
       {item.body_text ? (
         <p className="mb-3 line-clamp-4 whitespace-pre-wrap text-sm leading-relaxed text-muted-foreground">
@@ -65,21 +76,29 @@ function OutboxCard({ item }: { item: GmailOutboxItem }) {
           ))}
         </ul>
       )}
-      {item.attachments.length > 0 && (
-        <ul className="mb-3 flex flex-wrap gap-2" aria-label="Attachments">
-          {item.attachments.map((a) => (
-            <li key={a.url}>
-              <a
-                href={`${API_URL}${a.url}`}
-                download={a.filename ?? undefined}
-                className="inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs hover:bg-muted"
-              >
-                <Paperclip className="size-3" aria-hidden /> {a.filename ?? "file"}
-                {a.bytes != null ? <span className="text-muted-foreground">({formatMb(a.bytes)})</span> : null}
-              </a>
-            </li>
-          ))}
-        </ul>
+      {item.kind === "draft" ? (
+        item.attachments.length > 0 && (
+          <ul className="mb-3 flex flex-wrap gap-2" aria-label="Attachments">
+            {item.attachments.map((a) => (
+              <li key={a.url}>
+                <a
+                  href={`${API_URL}${a.url}`}
+                  download={a.filename ?? undefined}
+                  className="inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs transition-colors hover:bg-muted"
+                >
+                  <Paperclip className="size-3" aria-hidden /> {a.filename ?? "file"}
+                  {a.bytes != null ? <span className="text-muted-foreground">({formatMb(a.bytes)})</span> : null}
+                </a>
+              </li>
+            ))}
+          </ul>
+        )
+      ) : (
+        <DraftFiles
+          leadId={item.lead_id}
+          files={item.attachments}
+          note="A compose link cannot carry files: download the zip and attach the files in Gmail before you press Send."
+        />
       )}
       <footer className="flex flex-wrap justify-end gap-2">
         {href ? (
@@ -125,7 +144,7 @@ export default function GmailOutboxPage() {
       ) : (
         <div className="grid gap-4">
           {items.map((item) => (
-            <OutboxCard key={item.message_id} item={item} />
+            <OutboxCard key={item.message_id} item={item} sender={data?.sender ?? ""} />
           ))}
         </div>
       )}

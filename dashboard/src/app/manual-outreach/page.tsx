@@ -17,6 +17,8 @@ import {
   useManualOutreachSkip,
   usePrepareAssets,
 } from "@/lib/outreach";
+import { countryName } from "@/lib/format";
+import { cn } from "@/lib/utils";
 
 function safeHref(url: string | null): string | null {
   if (!url) return null;
@@ -75,7 +77,11 @@ function DraftCard({ item }: { item: ManualOutreachItem }) {
       <header className="mb-4 flex flex-wrap items-start justify-between gap-3">
         <div>
           <h2 className="font-semibold">{item.business_name ?? "Manual lead"}</h2>
-          <p className="text-sm text-muted-foreground">{CHANNEL_LABELS[item.channel] ?? item.channel}</p>
+          <p className="text-sm text-muted-foreground">
+            {[CHANNEL_LABELS[item.channel] ?? item.channel, item.social ? "Social media" : null, item.country ? countryName(item.country) : null]
+              .filter(Boolean)
+              .join(" · ")}
+          </p>
         </div>
         {href ? (
           <a
@@ -117,8 +123,22 @@ function DraftCard({ item }: { item: ManualOutreachItem }) {
   );
 }
 
+const FILTERS = [
+  { key: "all", label: "All", test: () => true },
+  { key: "social", label: "Social media", test: (i: ManualOutreachItem) => !!i.social },
+  { key: "find", label: "Find a contact", test: (i: ManualOutreachItem) => i.channel === "find_contact" },
+  { key: "form", label: "Website forms", test: (i: ManualOutreachItem) => i.channel === "contact_form" },
+  { key: "ready", label: "Files ready", test: (i: ManualOutreachItem) => i.attachments.length > 0 },
+] as const;
+
+const PAGE = 25;
+
 export default function ManualOutreachPage() {
   const { data, isLoading, isError, error, refetch } = useManualOutreach("pending");
+  const [filter, setFilter] = useState<(typeof FILTERS)[number]["key"]>("all");
+  const [shown, setShown] = useState(PAGE);
+  const active = FILTERS.find((f) => f.key === filter) ?? FILTERS[0];
+  const items = (data ?? []).filter(active.test);
   return (
     <>
       <PageHeader
@@ -133,7 +153,39 @@ export default function ManualOutreachPage() {
       ) : !data?.length ? (
         <EmptyState icon={Inbox} title="Nothing to send by hand" description="Leads reached through a post, profile, contact form or a contact you still have to find appear here." />
       ) : (
-        <div className="grid gap-4">{data.map((item) => <DraftCard key={item.id} item={item} />)}</div>
+        <>
+          <div role="group" aria-label="Filter" className="mb-4 flex flex-wrap gap-2">
+            {FILTERS.map((f) => (
+              <button
+                key={f.key}
+                type="button"
+                aria-pressed={filter === f.key}
+                onClick={() => {
+                  setFilter(f.key);
+                  setShown(PAGE);
+                }}
+                className={cn(
+                  "cursor-pointer rounded-full border px-3 py-1.5 text-sm transition-colors focus-visible:outline-2 focus-visible:outline-primary",
+                  filter === f.key ? "border-primary bg-primary text-primary-foreground" : "hover:bg-muted",
+                )}
+              >
+                {f.label} <span className="tabular opacity-70">{data.filter(f.test).length}</span>
+              </button>
+            ))}
+          </div>
+          {items.length === 0 ? (
+            <p className="text-sm text-muted-foreground">Nothing in this group right now.</p>
+          ) : (
+            <div className="grid gap-4">{items.slice(0, shown).map((item) => <DraftCard key={item.id} item={item} />)}</div>
+          )}
+          {items.length > shown && (
+            <div className="mt-6 flex justify-center">
+              <Button variant="outline" onClick={() => setShown((n) => n + PAGE)}>
+                Show more ({items.length - shown} left)
+              </Button>
+            </div>
+          )}
+        </>
       )}
     </>
   );

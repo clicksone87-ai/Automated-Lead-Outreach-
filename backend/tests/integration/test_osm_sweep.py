@@ -340,7 +340,7 @@ async def test_api_sweep_status(tmp_path: Path) -> None:
 
     settings = _settings(tmp_path)
     await _load_geo(tmp_path)
-    today = datetime.now(UTC).date()
+    today = osm_sweep.sweep_day(datetime.now(UTC), settings)
     await _seed_rows(today, ("DE", "Berlin", "done"), ("DE", "Hamburg", "failed"),
                      ("FR", "Paris", "pending"))  # fmt: skip
     async with session_scope() as s:
@@ -401,3 +401,13 @@ async def test_name_only_match_keeps_its_own_website_and_city_is_not_lost() -> N
         rows = {r.osm_id: r for r in (await s.execute(select(Business))).scalars()}
     assert rows[10].domain is None  # the other place did not get this website
     assert rows[11].domain == "pizzaroma2.it"
+
+
+def test_sweep_day_starts_at_7am_pakistan_time() -> None:
+    """Owner decision 2026-11-28: the daily search starts at 07:00 PKT (02:00 UTC)."""
+    settings = Settings(_env_file=None)  # type: ignore[call-arg]
+    before = datetime(2026, 11, 28, 1, 59, tzinfo=UTC)  # 06:59 in Karachi
+    at_seven = datetime(2026, 11, 28, 2, 0, tzinfo=UTC)  # 07:00 in Karachi
+    assert osm_sweep.sweep_day(before, settings) == date(2026, 11, 27)
+    assert osm_sweep.sweep_day(at_seven, settings) == date(2026, 11, 28)
+    assert osm_sweep.sweep_day_began(date(2026, 11, 28), settings) == at_seven

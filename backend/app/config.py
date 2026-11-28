@@ -165,6 +165,10 @@ class Settings(BaseSettings):
     osm_sweep_max_attempts: int = Field(default=5, ge=1, le=20)
     # New leads per day from the sweep (every business found is still stored)
     osm_sweep_daily_lead_cap: int = Field(default=300, ge=0)
+    # A sweep day starts at this local time (owner decision 2026-11-28: 07:00 Pakistan time);
+    # before it, the previous day's cities are finished.
+    osm_sweep_day_start: str = Field(default="07:00", pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
+    osm_sweep_timezone: str = "Asia/Karachi"
     geonames_cities_url: str = "https://download.geonames.org/export/dump/cities15000.zip"
     geonames_refresh_days: int = Field(default=30, ge=1)
     geonames_attribution: str = "GeoNames (geonames.org), CC BY 4.0"

@@ -54,10 +54,12 @@ endpoint names, environment variable **names** and usage caps only, never key va
 
 | Method | Path | Summary |
 |---|---|---|
+| GET | `/api/discovery/countries` | Countries to search (GeoNames), excluded markets left out |
+| GET | `/api/discovery/cities` | A country's cities, largest first; `q` = name prefix |
 | GET | `/api/discovery/jobs` | Jobs |
 | GET | `/api/discovery/jobs/{job_id}` | Job |
 | GET | `/api/discovery/options` | Options |
-| POST | `/api/discovery/search` | Search |
+| POST | `/api/discovery/search` | Search: up to 50 businesses new to the system; businesses found before are skipped (`already_known`) |
 | GET | `/api/discovery/sweep` | Weekly OpenStreetMap sweep: today's countries and cities (done / failed / pending), businesses per country this week (`null` = unknown), GeoNames and OSM attribution |
 
 ### events
@@ -86,6 +88,7 @@ endpoint names, environment variable **names** and usage caps only, never key va
 | GET | `/api/trash` | Deleted leads, removed for good after 15 days |
 | POST | `/api/leads/{lead_id}/trash` | Move a lead to the trash |
 | POST | `/api/trash/{lead_id}/restore` | Restore a lead from the trash |
+| GET | `/api/leads/{lead_id}/files.zip` | Every file drafted for the lead (logos, preview screenshots, audit) in one zip |
 | POST | `/api/manual-outreach/{item_id}/contact-found` | Save a contact a person found; an email approves the drafted email and queues its Gmail draft |
 
 ### gallery
@@ -299,7 +302,9 @@ Website status values: `OSM_WEBSITE_MISSING`, `WEBSITE_RECORDED`, `WEBSITE_DISCO
 `WEBSITE_VERIFIED`, `WEBSITE_UNCONFIRMED`. Searches for `EXCLUDED_COUNTRIES` are refused, and
 results located there are dropped before they are stored.
 
-**Weekly world sweep** (`OSM_SWEEP_*`). Countries with a GeoNames city, minus
+**Weekly world sweep** (`OSM_SWEEP_*`). Each sweep day starts at `OSM_SWEEP_DAY_START` in
+`OSM_SWEEP_TIMEZONE` (07:00 Asia/Karachi); before that the previous day's cities finish.
+Countries with a GeoNames city, minus
 `EXCLUDED_COUNTRIES`, sorted by ISO code; a country is swept on the weekday equal to its
 index modulo 7 (Monday = 0), so every country once a week. Per country the
 `OSM_SWEEP_CITIES_PER_COUNTRY` most populous cities; per city one Overpass query for named

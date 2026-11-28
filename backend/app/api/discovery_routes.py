@@ -1,5 +1,5 @@
-"""Business search API: start a no-website / outdated-website search and read its results, and
-the progress of the weekly OpenStreetMap sweep."""
+"""Business search API: start a no-website / outdated-website search and read its results, the
+countries and cities to choose from, and the progress of the weekly OpenStreetMap sweep."""
 
 from __future__ import annotations
 
@@ -7,13 +7,13 @@ import uuid
 from datetime import UTC, datetime
 from typing import Any
 
-from fastapi import APIRouter, BackgroundTasks, HTTPException, status
+from fastapi import APIRouter, BackgroundTasks, HTTPException, Query, status
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import func, or_, select
 
 from app.adapters.opendata import CATEGORIES, ROUTES, WebsiteStatus
 from app.api.deps import SessionDep, SettingsDep
-from app.db.models import DiscoveryJob
+from app.db.models import DiscoveryJob, GeoCity
 from app.services import business_search, osm_sweep, runtime_settings
 
 router = APIRouter(prefix="/api/discovery", tags=["discovery"])
@@ -23,7 +23,7 @@ class SearchIn(BaseModel):
     country: str = Field(min_length=2, max_length=2, description="ISO 3166-1 alpha-2")
     city: str = Field(min_length=1, max_length=200)
     category: str = Field(min_length=1, max_length=100)
-    max_results: int = Field(default=50, ge=1, le=200)
+    max_results: int = Field(default=50, ge=1, le=business_search.MAX_PER_SEARCH)
     sources: list[str] | None = None
 
 
@@ -36,7 +36,41 @@ async def options(settings: SettingsDep) -> dict[str, Any]:
         "excluded_countries": sorted(settings.excluded_country_set),
         "website_statuses": [s.value for s in WebsiteStatus],
         "osm_attribution": settings.osm_attribution,
+        "max_per_search": business_search.MAX_PER_SEARCH,
     }
+
+
+@router.get("/countries")
+async def countries(session: SessionDep, settings: SettingsDep) -> list[dict[str, Any]]:
+    """Every country with known cities (GeoNames), excluded markets left out. The dashboard
+    shows the full country name."""
+    rows = (
+        await session.execute(
+            select(GeoCity.country, func.count())
+            .group_by(GeoCity.country)
+            .order_by(GeoCity.country)
+        )
+    ).all()
+    excluded = settings.excluded_country_set
+    return [{"code": code, "cities": int(n)} for code, n in rows if code not in excluded]
+
+
+@router.get("/cities")
+async def cities(
+    session: SessionDep,
+    country: str = Query(min_length=2, max_length=2),
+    q: str = Query(default="", max_length=100),
+    limit: int = Query(default=100, ge=1, le=500),
+) -> list[dict[str, Any]]:
+    """A country's cities, largest first; `q` narrows them to names starting with it."""
+    stmt = select(GeoCity.name, GeoCity.population).where(GeoCity.country == country.upper())
+    prefix = q.strip().replace("\\", "").replace("%", "").replace("_", "")
+    if prefix:
+        stmt = stmt.where(
+            or_(GeoCity.name.ilike(f"{prefix}%"), GeoCity.ascii_name.ilike(f"{prefix}%"))
+        )
+    rows = (await session.execute(stmt.order_by(GeoCity.population.desc()).limit(limit))).all()
+    return [{"name": name, "population": int(pop)} for name, pop in rows]
 
 
 @router.post("/search", status_code=status.HTTP_202_ACCEPTED)

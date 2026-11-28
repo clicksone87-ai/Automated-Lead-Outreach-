@@ -125,6 +125,9 @@ describe("ManualSteps", () => {
     expect(screen.getByText("Assets ready")).toBeInTheDocument();
     // files are served by the API: a bare /api/files/... link would open on the dashboard and 404
     expect(screen.getByRole("link", { name: "logo-concept-1.png" })).toHaveAttribute("href", `${API_URL}/api/files/a.png`);
+    // everything in one zip, with a clear note to attach it before sending by hand
+    expect(screen.getByRole("link", { name: /Download all/ })).toHaveAttribute("href", `${API_URL}/api/leads/${item().lead_id}/files.zip`);
+    expect(screen.getByText(/attach these files/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /Mark as sent/ }));
     expect(h.onMarkSent).toHaveBeenCalledOnce();
   });

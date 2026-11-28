@@ -7,7 +7,7 @@ import { Panel, PanelHeader } from "@/components/common/panel";
 import { CardsSkeleton, EmptyState, ErrorState } from "@/components/common/states";
 import { StatusPill } from "@/components/common/status-pill";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { dateTime, titleCase } from "@/lib/format";
+import { countryName, dateTime, languageName, titleCase } from "@/lib/format";
 import { type Deal, useInbox, usePatchDeal } from "@/lib/outreach";
 import { useSettings } from "@/lib/queries";
 
@@ -70,7 +70,7 @@ export default function InboxPage() {
                 <Panel key={item.lead_id}>
                   <PanelHeader
                     title={item.business_name ?? "Unnamed business"}
-                    description={`${item.country ?? "—"} · ${item.language ?? "—"}`}
+                    description={`${item.country ? countryName(item.country) : "—"} · ${item.language ? languageName(item.language) : "—"}`}
                     action={<Link href={`/leads?lead=${item.lead_id}`} className="text-xs font-medium text-primary hover:underline">Full history</Link>}
                   />
                   <div className="space-y-3 p-4">

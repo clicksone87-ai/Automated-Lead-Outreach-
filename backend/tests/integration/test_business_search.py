@@ -21,7 +21,7 @@ from app.adapters.opendata import (
     route_for,
 )
 from app.config import Settings
-from app.db.models import Business, Contact, DiscoveryJob
+from app.db.models import Business, Contact, DiscoveryJob, Lead
 from app.db.session import session_scope
 from app.services import business_search
 from app.services.business_search import ExcludedMarketError
@@ -239,3 +239,62 @@ async def test_api_search_jobs_and_detail(monkeypatch: pytest.MonkeyPatch) -> No
         ).status_code == 404
     params = brreg.calls[0].request.url.params
     assert params["naeringskode"] == "43.22" and params["forretningsadresse.poststed"] == "BERGEN"
+
+
+@respx.mock
+async def test_repeated_search_skips_businesses_found_before_and_caps_at_50() -> None:
+    settings = _settings()
+    respx.post(OVERPASS_A).mock(return_value=httpx.Response(200, json=OSM))
+    respx.get(CompaniesHouseSearch.ENDPOINT).mock(return_value=httpx.Response(200, json=CH))
+    ids = []
+    for _ in range(2):
+        async with session_scope() as s:
+            job = await business_search.start_job(
+                s, settings, country="GB", city="Leeds", category="plumber", max_results=500
+            )
+            assert job.max_results == business_search.MAX_PER_SEARCH == 50
+            ids.append(job.id)
+        await business_search.run_job(job.id, settings)
+    async with session_scope() as s:
+        first, second = [await s.get(DiscoveryJob, i) for i in ids]
+        assert first is not None and second is not None
+        assert first.counts["created"] == 2 and len(first.business_ids) == 2
+        # the OSM business without a website became a lead; the one with a site did not
+        leads = (await s.execute(select(Lead))).scalars().all()
+        assert first.counts["leads"] == 1 and [lead.source for lead in leads] == ["business_search"]
+        # the same search again finds nothing new: every business is already stored
+        assert second.counts["created"] == 0 and second.business_ids == []
+        assert second.counts["leads"] == 0
+        assert second.counts["already_known"] == 3  # 2 OSM + the registry record of Leeds Pipes
+        assert await business_search.job_results(s, second) == []
+
+
+async def test_countries_and_cities_to_choose_from() -> None:
+    from datetime import UTC, datetime  # noqa: PLC0415
+
+    from app.config import get_settings  # noqa: PLC0415
+    from app.db.models import GeoCity  # noqa: PLC0415
+    from app.main import create_app  # noqa: PLC0415
+
+    now = datetime.now(UTC)
+    async with session_scope() as s:
+        for gid, name, cc, pop in (
+            (1, "London", "GB", 8_900_000),
+            (2, "Leeds", "GB", 790_000),
+            (3, "Leicester", "GB", 370_000),
+            (4, "Lahore", "PK", 11_000_000),
+        ):
+            s.add(GeoCity(geonameid=gid, name=name, ascii_name=name, country=cc, lat=0, lon=0,
+                          population=pop, feature_code="PPLA", timezone=None, refreshed_at=now))  # fmt: skip
+    app = create_app()
+    settings = _settings()
+    app.dependency_overrides[get_settings] = lambda: settings
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test"
+    ) as c:
+        assert (await c.get("/api/discovery/countries")).json() == [{"code": "GB", "cities": 3}]
+        cities = (await c.get("/api/discovery/cities", params={"country": "gb", "q": "le"})).json()
+        assert [x["name"] for x in cities] == ["Leeds", "Leicester"]  # largest first
+        all_gb = (await c.get("/api/discovery/cities", params={"country": "GB"})).json()
+        assert [x["name"] for x in all_gb] == ["London", "Leeds", "Leicester"]
+        assert (await c.get("/api/discovery/options")).json()["max_per_search"] == 50

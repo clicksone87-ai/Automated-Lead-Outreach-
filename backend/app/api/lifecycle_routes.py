@@ -1,17 +1,17 @@
-"""Completed leads (what was sent, when and how) and the trash (deleted leads, restorable
-for 15 days)."""
+"""Completed leads (what was sent, when and how), the trash (deleted leads, restorable for
+15 days) and the zip of a lead's drafted files."""
 
 from __future__ import annotations
 
 import uuid
 from typing import Annotated, Any
 
-from fastapi import APIRouter, HTTPException, Query, status
+from fastapi import APIRouter, HTTPException, Query, Response, status
 from pydantic import BaseModel, Field
 
-from app.api.deps import SessionDep
+from app.api.deps import AdaptersDep, SessionDep
 from app.db.models import Lead
-from app.services import completed, trash
+from app.services import asset_bundle, completed, trash
 
 router = APIRouter(prefix="/api")
 
@@ -68,3 +68,16 @@ async def restore_lead(lead_id: uuid.UUID, body: RestoreIn, session: SessionDep)
         raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from exc
     await session.commit()
     return {"id": str(lead.id), "status": lead.status}
+
+
+@router.get("/leads/{lead_id}/files.zip")
+async def lead_files_zip(
+    lead_id: uuid.UUID, session: SessionDep, adapters: AdaptersDep
+) -> Response:
+    """Every file drafted for the lead in one zip, to attach to a message sent by hand."""
+    made = await asset_bundle.bundle(session, adapters.storage, lead_id)
+    if made is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "no files drafted for this lead yet")
+    name, data = made
+    return Response(data, media_type="application/zip",
+                    headers={"Content-Disposition": f'attachment; filename="{name}"'})  # fmt: skip

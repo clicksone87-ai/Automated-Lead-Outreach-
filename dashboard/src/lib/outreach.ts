@@ -104,6 +104,8 @@ export interface ManualOutreachItem {
   country: string | null;
   services: string[];
   channel: string;
+  /** Found on, or reached through, a social platform. */
+  social?: boolean;
   post_link: string | null;
   comment: string;
   dm: string;

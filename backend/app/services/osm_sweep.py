@@ -22,7 +22,9 @@ import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
+from datetime import time as clock_time
 from typing import Any, ClassVar
+from zoneinfo import ZoneInfo
 
 import httpx
 from sqlalchemy import func, or_, select, update
@@ -71,6 +73,17 @@ class OsmSweepSource:
 
 
 SOURCE = OsmSweepSource()
+
+
+class BusinessSearchSource(OsmSweepSource):
+    """Lead source identity for searches a person starts on the Business search page."""
+
+    key: ClassVar[str] = "business_search"
+    label: ClassVar[str] = "Business search"
+    description: ClassVar[str] = "Businesses without a website found by a search."
+
+
+SEARCH_SOURCE = BusinessSearchSource()
 
 
 @dataclass(slots=True)
@@ -133,10 +146,27 @@ async def plan_day(session: AsyncSession, settings: Settings, day: date) -> int:
     return len((await session.execute(stmt)).scalars().all())
 
 
-async def claim_next(session: AsyncSession, now: datetime) -> _Claim | None:
+def _day_start(settings: Settings) -> tuple[ZoneInfo, clock_time]:
+    hour, minute = (int(x) for x in settings.osm_sweep_day_start.split(":"))
+    return ZoneInfo(settings.osm_sweep_timezone), clock_time(hour, minute)
+
+
+def sweep_day(now: datetime, settings: Settings) -> date:
+    """The sweep day `now` belongs to: it starts at OSM_SWEEP_DAY_START in OSM_SWEEP_TIMEZONE
+    (07:00 Pakistan time), so the day's countries are planned and searched from then on."""
+    tz, start = _day_start(settings)
+    local = now.astimezone(tz)
+    return (local - timedelta(hours=start.hour, minutes=start.minute)).date()
+
+
+def sweep_day_began(day: date, settings: Settings) -> datetime:
+    tz, start = _day_start(settings)
+    return datetime.combine(day, start, tzinfo=tz).astimezone(UTC)
+
+
+async def claim_next(session: AsyncSession, now: datetime, today: date) -> _Claim | None:
     """Take the next city: today's first (largest first), then unfinished cities of the last
     days. Rows are locked with SKIP LOCKED so two runs never take the same city."""
-    today = now.date()
     stmt = (
         select(SweepCity)
         .where(
@@ -180,8 +210,8 @@ async def _fail(claim: _Claim, settings: Settings, error: str, now: datetime) ->
     return "failed" if final else "pending"
 
 
-async def _leads_today(session: AsyncSession, now: datetime) -> int:
-    start = datetime.combine(now.date(), datetime.min.time(), tzinfo=UTC)
+async def _leads_today(session: AsyncSession, settings: Settings, now: datetime) -> int:
+    start = sweep_day_began(sweep_day(now, settings), settings)
     return int(
         (
             await session.execute(
@@ -199,10 +229,12 @@ async def _city_lead_cap(session: AsyncSession, settings: Settings, now: datetim
     if cap <= 0:
         return 0
     planned = (
-        await session.execute(select(func.count(SweepCity.id)).where(SweepCity.day == now.date()))
+        await session.execute(
+            select(func.count(SweepCity.id)).where(SweepCity.day == sweep_day(now, settings))
+        )
     ).scalar_one()
     share = math.ceil(cap / max(1, int(planned)))
-    return max(0, min(share, cap - await _leads_today(session, now)))
+    return max(0, min(share, cap - await _leads_today(session, settings, now)))
 
 
 def _lead_for(f: FoundBusiness, b: Business, settings: Settings, city: str) -> RawLead:
@@ -242,6 +274,34 @@ def _lead_for(f: FoundBusiness, b: Business, settings: Settings, city: str) -> R
             "city_attribution": settings.geonames_attribution,
         },
     )
+
+
+async def leads_from_search(
+    session: AsyncSession, settings: Settings, adapters: Adapters,
+    pairs: list[tuple[FoundBusiness, Business]], *, city: str,
+) -> list[uuid.UUID]:  # fmt: skip
+    """A person's search: each new business without a website on OpenStreetMap becomes a
+    lead (one with an email first), handled like any other lead from then on."""
+    candidates = [
+        (f, b) for f, b in pairs
+        if f.website_status == WebsiteStatus.OSM_WEBSITE_MISSING
+        and not b.domain and b.has_website is not True
+    ]  # fmt: skip
+    candidates.sort(key=lambda fb: (fb[0].email is None, fb[0].phone is None))
+    uses_mock = adapters.uses_mock(SEARCH_SOURCE.integration)
+    lead_ids: list[uuid.UUID] = []
+    for f, b in candidates:
+        has_lead = (
+            await session.execute(select(Lead.id).where(Lead.business_id == b.id).limit(1))
+        ).scalar_one_or_none()
+        if has_lead:
+            continue
+        lead_id = await ingest(
+            session, adapters, SEARCH_SOURCE, _lead_for(f, b, settings, city), uses_mock=uses_mock
+        )
+        if lead_id:
+            lead_ids.append(lead_id)
+    return lead_ids
 
 
 async def store_city(
@@ -353,7 +413,7 @@ async def run_batch(
     if not settings.osm_sweep_enabled:
         return {"status": "disabled", "lead_ids": []}
     async with session_scope() as s:
-        planned = await plan_day(s, settings, clock().date())
+        planned = await plan_day(s, settings, sweep_day(clock(), settings))
     op = overpass or make_overpass(settings)
     started = time.monotonic()
     summary: dict[str, Any] = {
@@ -368,7 +428,8 @@ async def run_batch(
     try:
         while (max_cities is None or tried < max_cities) and time.monotonic() - started < budget_s:
             async with session_scope() as s:
-                claim = await claim_next(s, clock())
+                now = clock()
+                claim = await claim_next(s, now, sweep_day(now, settings))
             if claim is None:
                 break
             if tried:
@@ -425,7 +486,7 @@ def week_start(day: date) -> date:
 
 async def status(session: AsyncSession, settings: Settings, now: datetime) -> dict[str, Any]:
     """Today's countries and cities, this week's results per country and the data sources."""
-    today = now.date()
+    today = sweep_day(now, settings)
     monday = week_start(today)
     countries = await geonames.rotation_countries(session, settings)
     rows = list(

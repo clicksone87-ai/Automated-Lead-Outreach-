@@ -71,6 +71,13 @@ def available_sources(settings: Settings, country: str) -> list[str]:
     return out
 
 
+# Each search adds at most this many NEW businesses (owner decision 2026-11-28); businesses
+# already stored by an earlier search are skipped, so a repeated search finds new ones.
+MAX_PER_SEARCH = 50
+# Sources are asked for more than that, so enough remain after the known ones are skipped.
+FETCH_FACTOR = 3
+
+
 async def start_job(
     session: AsyncSession, settings: Settings, *, country: str, city: str, category: str,
     max_results: int = 50, sources: list[str] | None = None, requested_by: str | None = None,
@@ -90,7 +97,7 @@ async def start_job(
         raise ValueError(f"no source available for {code}")
     job = DiscoveryJob(
         id=uuid.uuid4(), country=code, city=city.strip()[:200], category=category,
-        sources=chosen, max_results=max(1, min(int(max_results), 200)), status="queued",
+        sources=chosen, max_results=max(1, min(int(max_results), MAX_PER_SEARCH)), status="queued",
         requested_by=requested_by,
     )  # fmt: skip
     session.add(job)
@@ -183,27 +190,49 @@ async def store_one(
 
 
 async def store(
-    session: AsyncSession, settings: Settings, found: list[FoundBusiness], *, industry: str | None
-) -> tuple[list[uuid.UUID], dict[str, int]]:
+    session: AsyncSession, settings: Settings, found: list[FoundBusiness], *, industry: str | None,
+    limit_new: int | None = None, new_pairs: list[tuple[FoundBusiness, Business]] | None = None,
+) -> tuple[list[uuid.UUID], dict[str, int]]:  # fmt: skip
     """Upsert the businesses (one record per business across sources); excluded markets never
-    reach the database."""
-    counts: dict[str, int] = {"found": len(found), "excluded": 0, "created": 0, "matched": 0}
+    reach the database. Returns the businesses new to this search, at most `limit_new`.
+
+    A business stored before this search is skipped (`already_known`); two sources describing
+    the same new business (OpenStreetMap and a registry) count once (`matched`). `new_pairs`
+    collects the new ones with what was found about them.
+    """
+    counts: dict[str, int] = {"found": len(found), "excluded": 0, "created": 0, "matched": 0,
+                              "already_known": 0}  # fmt: skip
     ids: list[uuid.UUID] = []
     for f in found:
+        if limit_new is not None and len(ids) >= limit_new:
+            break
         stored = await store_one(session, settings, f, industry=industry)
         if stored is None:
             counts["excluded"] += 1
             continue
         b, created = stored
-        counts["created" if created else "matched"] += 1
+        if created:
+            counts["created"] += 1
+            ids.append(b.id)
+            if new_pairs is not None:
+                new_pairs.append((f, b))
+        elif b.id in ids:
+            counts["matched"] += 1
+            continue
+        else:
+            counts["already_known"] += 1
+            continue
         counts[f.website_status.value] = counts.get(f.website_status.value, 0) + 1
-        ids.append(b.id)
     await session.flush()
     return ids, counts
 
 
 async def run_job(job_id: uuid.UUID, settings: Settings, *, industry: str | None = None) -> None:
     """Run every source of the job; one failing source never stops the others."""
+    from app.adapters.registry import get_adapters  # noqa: PLC0415
+    from app.orchestrator.lanes import enqueue_fast  # noqa: PLC0415 (lanes imports agents)
+    from app.services.osm_sweep import leads_from_search  # noqa: PLC0415 (imports this module)
+
     async with session_scope() as s:
         job = await s.get(DiscoveryJob, job_id)
         if job is None or job.status not in ("queued", "failed"):
@@ -212,9 +241,10 @@ async def run_job(job_id: uuid.UUID, settings: Settings, *, industry: str | None
     found: list[FoundBusiness] = []
     errors: list[str] = []
     per_source: dict[str, int] = {}
+    wanted = job.max_results * FETCH_FACTOR
     for src in list(job.sources):
         # max_results is for the whole search, not per source: later sources fill what is left.
-        remaining = job.max_results - len(found)
+        remaining = wanted - len(found)
         if remaining <= 0:
             break
         try:
@@ -231,13 +261,23 @@ async def run_job(job_id: uuid.UUID, settings: Settings, *, industry: str | None
     async with session_scope() as s:
         job = await s.get(DiscoveryJob, job_id)
         assert job is not None
-        ids, counts = await store(s, settings, found, industry=industry)
+        new_pairs: list[tuple[FoundBusiness, Business]] = []
+        ids, counts = await store(
+            s, settings, found, industry=industry, limit_new=job.max_results, new_pairs=new_pairs
+        )
+        lead_ids = await leads_from_search(s, settings, get_adapters(), new_pairs, city=job.city)
+        counts["leads"] = len(lead_ids)
         job.business_ids = [str(i) for i in dict.fromkeys(ids)]
         job.counts = {**counts, "by_source": per_source}
         job.errors = errors
         job.attribution = settings.osm_attribution if per_source.get("osm") else None
         job.status = "failed" if errors and not found else "done"
         job.finished_at = datetime.now(UTC)
+    if lead_ids:
+        try:
+            await enqueue_fast(lead_ids)
+        except Exception:  # the fast-lane sweep picks them up anyway
+            logger.warning("search leads not queued now", exc_info=True)
 
 
 def job_out(job: DiscoveryJob) -> dict[str, Any]:

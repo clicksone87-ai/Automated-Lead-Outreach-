@@ -37,6 +37,10 @@ make check-providers      # one live call per configured provider
 
 All ports are bound to 127.0.0.1.
 
+The daily search starts at 07:00 Pakistan time only while the laptop is on and Docker Desktop
+is running: turn on Docker Desktop > Settings > General > "Start Docker Desktop when you sign
+in" and keep the laptop plugged in (sleep off). A missed start runs as soon as it is back.
+
 ## Running
 
 | Command | Description |
@@ -118,10 +122,31 @@ Day to day, the dashboard is the main interface:
    by hand; **Not found** moves the lead to the trash.
 4. **Completed**: every lead that was reached, with what was sent, when and how.
 5. **Trash**: deleted leads, restorable for 15 days, then removed for good (03:45 daily).
+   Files for messages sent by hand (social posts, DMs, forms, compose links) are shown with
+   large logo and screenshot previews and download as one zip: attach them before sending.
 6. **Inbox**: positive replies, and quote, contract, payment and delivery status per deal.
 7. **Sources**: provider usage and source health. **Overview** shows worker and scheduler
    heartbeats and agent errors.
 8. **Reports**: weekly results by source, service, country, trigger and template.
+
+**Assets for manual leads.** Leads reached by hand get their logo concepts and website preview
+automatically, two at a time (up to `asset_backfill_daily_limit`, 150 a day, in Settings data;
+0 = off). These runs spend no Gemini or search credits. When the Gemini quota is used up,
+logos for top leads are designed in code too (three original concepts per lead, lettering drawn
+from bundled open fonts), so no lead waits for assets. Manual outreach groups items into Social
+media, Find a contact, Website forms and Files ready.
+
+**Signatures.** The sender's name is added by code: emails end with a closing phrase for their
+language plus `SENDER_NAME` and `SENDER_BUSINESS_NAME`; comments, DMs and form messages end with
+`— SENDER_NAME`. Drafts written before this rule are repaired with
+`docker compose exec api python -m app.cli fix-signatures` (`--dry-run` first); a Gmail draft
+with an invented name is moved to the Gmail Trash and replaced, unless you edited or sent it.
+
+**Business search** lists countries by full name and each country's cities (GeoNames). Every
+search adds up to 50 businesses new to the system; ones found by an earlier search are skipped.
+A new business without a website on OpenStreetMap becomes a lead (source `business_search`) and
+runs through the pipeline like any other.
+The automatic world sweep starts each day at 07:00 Pakistan time (`OSM_SWEEP_DAY_START`).
 
 Every country is a market except `EXCLUDED_COUNTRIES`, and all 16 draft languages are on for
 drafting and sending. A lead in a language without templates (or none detected) is drafted in

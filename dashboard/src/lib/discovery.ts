@@ -13,6 +13,17 @@ export interface DiscoveryOptions {
   excluded_countries: string[];
   website_statuses: string[];
   osm_attribution: string;
+  max_per_search: number;
+}
+
+export interface SearchCountry {
+  code: string;
+  cities: number;
+}
+
+export interface SearchCity {
+  name: string;
+  population: number;
 }
 
 export interface DiscoveryJob {
@@ -76,6 +87,22 @@ async function call<T>(path: string, init?: RequestInit): Promise<T> {
 
 export function useDiscoveryOptions() {
   return useQuery({ queryKey: ["discovery-options"], queryFn: () => call<DiscoveryOptions>("/api/discovery/options") });
+}
+
+/** Countries to search (excluded markets never listed), from the GeoNames city list. */
+export function useSearchCountries() {
+  return useQuery({ queryKey: ["discovery-countries"], queryFn: () => call<SearchCountry[]>("/api/discovery/countries"), staleTime: 3_600_000 });
+}
+
+/** A country's cities, largest first, narrowed to names starting with `q`. */
+export function useSearchCities(country: string, q: string) {
+  return useQuery({
+    queryKey: ["discovery-cities", country, q],
+    queryFn: () => call<SearchCity[]>(`/api/discovery/cities?${new URLSearchParams({ country, q, limit: "100" })}`),
+    enabled: country.length === 2,
+    staleTime: 3_600_000,
+    placeholderData: (prev) => prev,
+  });
 }
 
 export function useDiscoveryJobs() {

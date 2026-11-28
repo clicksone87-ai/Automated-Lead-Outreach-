@@ -7,8 +7,8 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { API_URL } from "@/lib/api";
 import { cn } from "@/lib/utils";
+import { DraftFiles } from "@/components/outreach/draft-files";
 import type { AssetKind, AssetsProgress, ManualOutreachItem } from "@/lib/outreach";
 
 export const ASSET_LABELS: Record<AssetKind, string> = { logo: "Logo concepts", website: "Website preview" };
@@ -219,18 +219,11 @@ export function ManualSteps({ item, pending, onConfirm, onContactFailed, onConta
         </div>
       )}
 
-      {item.attachments.length > 0 && (
-        <ul aria-label="Assets to send" className="mb-3 flex flex-wrap gap-2 text-xs">
-          {item.attachments.map((a) => (
-            <li key={a.url}>
-              {/* files are served by the API, not the dashboard: a bare /api/files/... link 404s */}
-              <a href={`${API_URL}${a.url}`} target="_blank" rel="noopener noreferrer" className="rounded border px-2 py-1 hover:bg-muted">
-                {a.filename ?? a.kind ?? "file"}
-              </a>
-            </li>
-          ))}
-        </ul>
-      )}
+      <DraftFiles
+        leadId={item.lead_id}
+        files={item.attachments}
+        note="Download the zip and attach these files to your post, DM or form before you send the message, then mark it as sent."
+      />
 
       {item.step !== "confirm_contact" && item.step !== "find_contact" && item.step !== "sent" && item.status === "pending" && (
         <div className="flex justify-end">
