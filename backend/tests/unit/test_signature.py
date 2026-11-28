@@ -34,5 +34,7 @@ def test_closing_by_language_and_signed_messages() -> None:
     out = signature.signed("We made free drafts. Best, Alex", sender="Clicksone Team",
                            url="https://www.clicksone.com", limit=500)  # fmt: skip
     assert out == "We made free drafts.\n\n— Clicksone Team\nhttps://www.clicksone.com"
+    again = signature.signed(out, sender="Clicksone Team", url="https://www.clicksone.com")
+    assert again == out  # signing twice never adds a second signature
     long = signature.signed("Sentence one is here. " * 40, sender="Clicksone Team", limit=280)
     assert len(long) <= 280 and long.endswith("— Clicksone Team")

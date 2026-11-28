@@ -58,6 +58,10 @@ def is_closing_only(text: str) -> bool:
     return not text.strip() or _CLOSING_ONLY.fullmatch(text) is not None
 
 
+# The tail `signed` adds (dash, sender, optional website line), so signing twice adds one.
+_OWN_TAIL = re.compile(r"(?:\n[ \t]*)+— [^\n]{1,60}(?:\n[ \t]*https?://\S+)?\s*$")
+
+
 def signoff(language: str | None) -> str:
     return SIGNOFFS.get((language or "en").split("-")[0].lower(), SIGNOFFS["en"])
 
@@ -75,7 +79,7 @@ def clean(text: str | None) -> str:
 def signed(text: str | None, *, sender: str, url: str = "", limit: int = 700) -> str:
     """A hand-sent message ending with the real sender (and website), within `limit`."""
     tail = "\n\n— " + sender + (f"\n{url}" if url else "")
-    body = clean(text)
+    body = clean(_OWN_TAIL.sub("", text or ""))
     room = limit - len(tail)
     if len(body) > room:
         cut = body[:room]
