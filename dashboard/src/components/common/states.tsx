@@ -21,11 +21,8 @@ export function EmptyState({
 }) {
   return (
     <div className={cn("flex flex-col items-center justify-center px-6 py-14 text-center", className)}>
-      <div className="relative mb-4">
-        <div className="absolute inset-0 -m-3 rounded-full bg-primary/10 blur-xl" aria-hidden />
-        <div className="relative flex size-12 items-center justify-center rounded-2xl border bg-surface-raised shadow-soft">
-          <Icon className="size-5 text-primary" aria-hidden />
-        </div>
+      <div className="mb-4 flex size-12 items-center justify-center rounded-lg border bg-surface-raised">
+        <Icon className="size-5 text-muted-foreground" aria-hidden />
       </div>
       <h3 className="text-sm font-semibold">{title}</h3>
       {description && (

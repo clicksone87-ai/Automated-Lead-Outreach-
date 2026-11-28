@@ -14,7 +14,7 @@ from typing import Any
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.config import Settings, get_settings, postal_address_set, sender_placeholders
+from app.config import Settings, get_settings, sender_placeholders
 from app.db.models import (
     Business,
     DeliveryStatus,
@@ -128,10 +128,7 @@ class PolicyEngine:
         lead: Lead,
         purpose: str,
         recipient_type: str = "unknown",
-        sandbox: bool = False,
     ) -> PolicyResult:
-        """`sandbox` (Mailpit: captured locally, never delivered) skips ONLY the sending switch;
-        excluded markets, consent and recipient-type rules always apply."""
         rule = self.rules.get(lead.country)
         if self.rules.is_excluded(lead.country):
             result = PolicyResult("country", False, f"{lead.country} is an excluded market")
@@ -145,7 +142,7 @@ class PolicyEngine:
             )
         elif not rule.enabled:
             result = PolicyResult("country", False, "country disabled")
-        elif not rule.sending_enabled and not sandbox:
+        elif not rule.sending_enabled:
             result = PolicyResult("country", False, "sending is switched off for this country")
         elif rule.requires_prior_consent:
             result = PolicyResult("country", False, "country requires prior consent")
@@ -155,13 +152,6 @@ class PolicyEngine:
                 False,
                 f"recipient type {recipient_type!r} not allowed in {lead.country}",
                 {"allowed": list(rule.allowed_recipient_types)},
-            )
-        elif not rule.sending_enabled:
-            result = PolicyResult(
-                "country",
-                True,
-                "sandbox delivery (Mailpit) — nothing is really sent; real sending is switched "
-                "off for this country",
             )
         else:
             result = PolicyResult("country", True, f"{lead.country} rules allow sending")
@@ -315,24 +305,6 @@ class PolicyEngine:
         )
         return await self._log(result, action=action, lead_id=lead_id)
 
-    async def check_postal_address(self, *, action: str, lead: Lead) -> PolicyResult:
-        """The postal address is optional, except for countries whose rules require one in
-        every email (requires_postal_address)."""
-        rule = self.rules.get(lead.country)
-        needed = rule is not None and rule.requires_postal_address
-        if not needed:
-            result = PolicyResult("postal_address", True, "no postal address required")
-        elif postal_address_set(self.settings):
-            result = PolicyResult("postal_address", True, "postal address configured")
-        else:
-            result = PolicyResult(
-                "postal_address",
-                False,
-                f"{lead.country} rules require a postal address in every email; "
-                "SENDER_POSTAL_ADDRESS is not set",
-            )
-        return await self._log(result, action=action, lead_id=lead.id)
-
     async def check_restricted(self, *, action: str, lead_id: uuid.UUID | None) -> PolicyResult:
         restricted = is_restricted(action)
         result = PolicyResult(
@@ -359,18 +331,14 @@ class PolicyEngine:
         return PolicyVerdict(results)
 
     async def evaluate_outreach(
-        self, lead: Lead, *, email: str, recipient_type: str, sandbox: bool = False
+        self, lead: Lead, *, email: str, recipient_type: str
     ) -> PolicyVerdict:
-        """The full pre-send gate: all checks run and are logged, and any failure blocks.
-
-        With `sandbox` (Mailpit) only a country whose sending is switched off is downgraded to
-        allowed, so the flow can be tested end to end.
-        """
+        """The full pre-send gate: all checks run and are logged, and any failure blocks."""
         rs = await runtime_settings.load(self.session)
         demo_mode = self.settings.mocks_allowed
         action = "send_email"
         country = await self.check_country(
-            action=action, lead=lead, purpose="send", recipient_type=recipient_type, sandbox=sandbox
+            action=action, lead=lead, purpose="send", recipient_type=recipient_type
         )
         results = [
             await self.check_restricted(action=action, lead_id=lead.id),
@@ -384,6 +352,5 @@ class PolicyEngine:
             await self.check_qa_gate(action=action, lead=lead),
             await self.check_recipient(action=action, lead=lead, email=email, demo_mode=demo_mode),
             await self.check_sender_identity(action=action, lead_id=lead.id),
-            await self.check_postal_address(action=action, lead=lead),
         ]
         return PolicyVerdict(results)

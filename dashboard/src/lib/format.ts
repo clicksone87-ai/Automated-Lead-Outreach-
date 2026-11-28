@@ -69,10 +69,6 @@ export function countryName(code: string | null | undefined): string {
   }
 }
 
-export function flag(code: string | null | undefined): string {
-  if (!code || code.length !== 2) return "🏳️";
-  return String.fromCodePoint(...[...code.toUpperCase()].map((c) => 0x1f1a5 + c.charCodeAt(0)));
-}
 
 export function languageName(code: string | null | undefined): string {
   if (!code) return "Unknown";

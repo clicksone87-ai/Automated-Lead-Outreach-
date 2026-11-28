@@ -60,7 +60,7 @@ export function BreakdownTable({ rows }: { rows: DimRow[] }) {
         <thead className="text-left text-xs text-muted-foreground">
           <tr>
             <th className="px-3 py-2 font-medium">Key</th>
-            {["Found", "Qualified", "Sent", "Sandbox", "Replied", "Positive", "Reply rate", "Positive rate"].map((h) => (
+            {["Found", "Qualified", "Sent", "Replied", "Positive", "Reply rate", "Positive rate"].map((h) => (
               <th key={h} className="px-3 py-2 text-right font-medium">{h}</th>
             ))}
           </tr>
@@ -72,7 +72,6 @@ export function BreakdownTable({ rows }: { rows: DimRow[] }) {
               <td className="tabular px-3 py-2 text-right">{r.discovered}</td>
               <td className="tabular px-3 py-2 text-right">{r.qualified}</td>
               <td className="tabular px-3 py-2 text-right">{r.sent}</td>
-              <td className="tabular px-3 py-2 text-right text-muted-foreground">{r.sandbox_sent}</td>
               <td className="tabular px-3 py-2 text-right">{r.replied}</td>
               <td className="tabular px-3 py-2 text-right">{r.positive}</td>
               <td className="tabular px-3 py-2 text-right">{pct(r.reply_rate, r.sent)}</td>

@@ -19,11 +19,9 @@
 #   allowed_recipient_types  which recipients may receive unsolicited B2B email; the
 #                            Requirements agent classifies each lead into one of:
 #                            corporate_entity | sole_trader | individual | unknown
-#   requires_unsubscribe / requires_postal_address / requires_sender_identity
-#                            content requirements checked on every proposal. The sender's
-#                            postal address is optional (owner decision 2026-11-25); where
-#                            requires_postal_address is true, emails to that country wait
-#                            until SENDER_POSTAL_ADDRESS is set.
+#   requires_unsubscribe / requires_sender_identity
+#                            content requirements checked on every proposal. No postal address
+#                            is used: the business works virtually (owner decision 2026-11-28).
 #   max_follow_ups           follow-up cap for the country (min with the global setting)
 #   reviewed_by / reviewed_on  filled in by a reviewer
 #
@@ -37,7 +35,6 @@ _template: &draft
   allowed_recipient_types: [corporate_entity, sole_trader, individual, unknown]
   requires_prior_consent: false  # TO CONFIRM
   requires_unsubscribe: true
-  requires_postal_address: false  # TO CONFIRM in legal review
   requires_sender_identity: true
   max_follow_ups: 2
   reviewed_by: null
@@ -60,10 +57,6 @@ countries:
     allowed_recipient_types: [corporate_entity, sole_trader, individual, unknown]
     requires_prior_consent: false  # TO CONFIRM
     requires_unsubscribe: true
-    # Owner decision 2026-11-25: US drafts are made without a postal address, like every other
-    # country. CAN-SPAM is commonly read as requiring one (a PO box counts); set this back to
-    # true to hold US emails until SENDER_POSTAL_ADDRESS is set.
-    requires_postal_address: false
     requires_sender_identity: true
     max_follow_ups: 2
     reviewed_by: null
@@ -81,7 +74,6 @@ countries:
     allowed_recipient_types: [corporate_entity, sole_trader, individual, unknown]
     requires_prior_consent: false                 # TO CONFIRM (for corporate subscribers)
     requires_unsubscribe: true
-    requires_postal_address: false  # TO CONFIRM in legal review
     requires_sender_identity: true
     max_follow_ups: 2
     reviewed_by: null

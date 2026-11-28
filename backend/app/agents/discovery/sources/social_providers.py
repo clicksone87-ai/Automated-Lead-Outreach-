@@ -24,7 +24,6 @@ from typing import Any, ClassVar
 
 from app.adapters.social import (
     EnsembleData,
-    HikerApi,
     ScrapeCreators,
     SocialCrawl,
     SocialOutOfCreditsError,
@@ -53,8 +52,6 @@ def build_router(s: Settings) -> SocialRouter:
         providers.append(ScrapeCreators(_secret(s.scrapecreators_api_key)))
     if _secret(s.socialcrawl_api_key):
         providers.append(SocialCrawl(_secret(s.socialcrawl_api_key)))
-    if _secret(s.hikerapi_access_key):
-        providers.append(HikerApi(_secret(s.hikerapi_access_key), s.hikerapi_base_url))
     return SocialRouter(providers)
 
 

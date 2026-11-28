@@ -41,7 +41,7 @@ from app.services import outreach_jobs
 from tests.integration.test_outreach import _approve, _lead, _propose, _send
 from tests.integration.test_outreach import _settings as _outreach_settings
 
-pytestmark = [pytest.mark.db, pytest.mark.usefixtures("db")]
+pytestmark = [pytest.mark.db, pytest.mark.usefixtures("db", "in_business_hours")]
 
 LOCAL = ("localhost", "127.0.0.1", ".localhost")
 REPO = Path(__file__).resolve().parents[3]
@@ -52,7 +52,6 @@ class MimeCapture:
 
     name: ClassVar[str] = "mime_capture"
     is_mock: ClassVar[bool] = False
-    is_sandbox = True
 
     def __init__(self) -> None:
         self.raw: list[bytes] = []

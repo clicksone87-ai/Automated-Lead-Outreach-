@@ -60,7 +60,7 @@ export default function AuditsPage() {
                     {(["performance", "seo", "security", "design"] as const).map((k) => (
                       <div key={k} className="rounded-lg bg-muted/60 py-1.5">
                         <div className={cn("tabular text-sm font-semibold", scoreTone(a.scores[k]))}>{a.scores[k] == null ? "—" : Math.round(a.scores[k]!)}</div>
-                        <div className="text-[10px] uppercase tracking-wide text-muted-foreground">{k === "seo" ? "SEO" : k.slice(0, 5)}</div>
+                        <div className="text-xs uppercase tracking-wide text-muted-foreground">{k === "seo" ? "SEO" : k.slice(0, 5)}</div>
                       </div>
                     ))}
                   </div>
@@ -69,7 +69,7 @@ export default function AuditsPage() {
                       {a.severity_counts.critical ? <StatusPill tone="danger" dot={false}>{a.severity_counts.critical} critical</StatusPill> : null}
                       {a.severity_counts.high ? <StatusPill tone="warning" dot={false}>{a.severity_counts.high} high</StatusPill> : null}
                     </div>
-                    <span className="text-[11px] text-muted-foreground">{agoShort(a.created_at)}</span>
+                    <span className="text-xs text-muted-foreground">{agoShort(a.created_at)}</span>
                   </div>
                 </div>
               </Link>

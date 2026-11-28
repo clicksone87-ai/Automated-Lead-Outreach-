@@ -25,6 +25,8 @@ function item(overrides: Partial<ManualOutreachItem> = {}): ManualOutreachItem {
     assets_requested: null,
     assets_progress: null,
     attachments: [],
+    found_contact: null,
+    gmail_compose_url: null,
     sent_at: null,
     sent_by: null,
     done_at: null,
@@ -35,7 +37,7 @@ function item(overrides: Partial<ManualOutreachItem> = {}): ManualOutreachItem {
 }
 
 function handlers() {
-  return { onConfirm: vi.fn(), onContactFailed: vi.fn(), onPrepare: vi.fn(), onMarkSent: vi.fn() };
+  return { onConfirm: vi.fn(), onContactFailed: vi.fn(), onContactFound: vi.fn(), onPrepare: vi.fn(), onMarkSent: vi.fn() };
 }
 
 describe("ManualSteps", () => {
@@ -43,11 +45,37 @@ describe("ManualSteps", () => {
     const h = handlers();
     render(<ManualSteps item={item()} {...h} />);
     fireEvent.click(screen.getByRole("button", { name: /This contact works/ }));
-    fireEvent.click(screen.getByRole("button", { name: /Contact does not work/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Does not work: move to trash/ }));
     expect(h.onConfirm).toHaveBeenCalledOnce();
     expect(h.onContactFailed).toHaveBeenCalledOnce();
     expect(screen.queryByRole("button", { name: /Prepare assets/ })).toBeNull();
     expect(screen.queryByRole("button", { name: /Mark as sent/ })).toBeNull();
+  });
+
+  it("asks to find a contact when none was found, or move the lead to the trash", () => {
+    const h = handlers();
+    render(<ManualSteps item={item({ channel: "find_contact", step: "find_contact" })} {...h} />);
+    expect(screen.getByText("1. Find a contact")).toBeInTheDocument();
+    const save = screen.getByRole("button", { name: /Save contact/ });
+    const input = screen.getByLabelText(/Search for their email/);
+    fireEvent.change(input, { target: { value: "not a contact" } });
+    expect(save).toBeDisabled();
+    expect(screen.getByText(/Enter an email address or a link/)).toBeInTheDocument();
+    fireEvent.change(input, { target: { value: " owner@bakery.com " } });
+    fireEvent.click(save);
+    expect(h.onContactFound).toHaveBeenCalledWith("owner@bakery.com");
+    fireEvent.click(screen.getByRole("button", { name: /Not found: move to trash/ }));
+    expect(h.onContactFailed).toHaveBeenCalledOnce();
+    expect(screen.queryByRole("button", { name: /Mark as sent/ })).toBeNull();
+  });
+
+  it("offers the drafted email in Gmail once an email was found", () => {
+    const url = "https://mail.google.com/mail/?view=cm&to=owner%40bakery.com";
+    render(<ManualSteps item={item({ channel: "find_contact", step: "prepare_assets", found_contact: "owner@bakery.com",
+                                     gmail_compose_url: url, contact_confirmed_at: "2026-11-28T08:00:00Z" })} {...handlers()} />);
+    expect(screen.getByText("owner@bakery.com")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Open the email in Gmail/ })).toHaveAttribute("href", url);
+    expect(screen.getByRole("button", { name: /Mark as sent/ })).toBeInTheDocument();
   });
 
   it("preselects the lead's requirement and sends the chosen assets", () => {

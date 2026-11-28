@@ -1,7 +1,6 @@
 """Business registries → newly registered businesses (trigger: new_business).
 
 - Companies House (UK): free API key, advanced company search by incorporation date + SIC.
-- OpenCorporates (US states and more): API token; confirm licence terms. Off in testing mode.
 """
 
 from __future__ import annotations
@@ -11,7 +10,7 @@ from typing import Any, ClassVar
 
 import httpx
 
-from app.agents.discovery.base import RawBusiness, RawLead, SourceContext, industry_keywords
+from app.agents.discovery.base import RawBusiness, RawLead, SourceContext
 from app.db.models import EvidenceKind, TriggerType
 
 # UK SIC 2007 codes for home services / trades
@@ -105,74 +104,4 @@ class CompaniesHouseSource:
                     evidence_data={"registry": "companies_house", "record": item},
                 )
             )
-        return leads
-
-
-class OpenCorporatesSource:
-    key: ClassVar[str] = "opencorporates"
-    label: ClassVar[str] = "OpenCorporates (US states)"
-    description: ClassVar[str] = "Newly registered US companies matching industry keywords."
-    integration: ClassVar[str] = "opencorporates"
-    default_enabled: ClassVar[bool] = False
-    default_schedule_minutes: ClassVar[int] = 720
-    constraints: ClassVar[str] = "Requires API token; confirm licence terms for commercial use."
-    default_config: ClassVar[dict[str, Any]] = {
-        "jurisdictions": ["us_tx", "us_fl", "us_ca", "us_ny"],
-        "lookback_days": 7,
-        "keywords_per_run": 3,
-    }
-    ENDPOINT = "https://api.opencorporates.com/v0.4/companies/search"
-
-    async def fetch(self, ctx: SourceContext) -> list[RawLead]:
-        token = ctx.settings.opencorporates_api_key
-        if token is None:
-            return []
-        since = _since(ctx, int(ctx.config.get("lookback_days", 7)))
-        kws = industry_keywords(ctx.runtime.active_industry)
-        per_run = int(ctx.config.get("keywords_per_run", 3))
-        cursor = int(ctx.state.get("cursor", 0))
-        batch = [kws[(cursor + i) % len(kws)] for i in range(per_run)]
-        ctx.state["cursor"] = cursor + per_run
-        leads: list[RawLead] = []
-        async with httpx.AsyncClient(timeout=30) as client:
-            for jurisdiction in ctx.config.get("jurisdictions", []):
-                for kw in batch:
-                    resp = await client.get(
-                        self.ENDPOINT,
-                        params={
-                            "q": kw,
-                            "jurisdiction_code": jurisdiction,
-                            "per_page": "50",
-                            "incorporation_date": f"{since.isoformat()}:",
-                            "inactive": "false",
-                            "api_token": token.get_secret_value(),
-                        },
-                    )
-                    resp.raise_for_status()
-                    for wrapper in resp.json().get("results", {}).get("companies", []):
-                        c = wrapper.get("company", {})
-                        if not c.get("company_number") or not c.get("name"):
-                            continue
-                        leads.append(
-                            RawLead(
-                                source_item_id=f"oc:{c['jurisdiction_code']}:{c['company_number']}",
-                                source_url=c.get("opencorporates_url") or self.ENDPOINT,
-                                trigger_type=TriggerType.NEW_BUSINESS,
-                                title=f"New company: {c['name']}",
-                                text=f"{c['name']} incorporated {c.get('incorporation_date')} in "
-                                f"{c['jurisdiction_code']}. "
-                                f"{c.get('registered_address_in_full') or ''}",
-                                business=RawBusiness(
-                                    name=c["name"],
-                                    address=c.get("registered_address_in_full"),
-                                    country_hint="US",
-                                    registry_number=c["company_number"],
-                                    registry_source=f"opencorporates:{c['jurisdiction_code']}",
-                                    industry=ctx.runtime.active_industry,
-                                ),
-                                evidence_kind=EvidenceKind.REGISTRY_RECORD,
-                                evidence_data={"registry": "opencorporates", "record": c},
-                            )
-                        )
-        ctx.state["since"] = datetime.now(UTC).date().isoformat()
         return leads

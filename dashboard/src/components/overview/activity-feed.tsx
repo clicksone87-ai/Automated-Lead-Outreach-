@@ -8,7 +8,7 @@ import {
   Radar,
   RotateCw,
   Settings2,
-  Sparkles,
+  UserPlus,
   type LucideIcon,
 } from "lucide-react";
 import Link from "next/link";
@@ -18,7 +18,7 @@ import { ago } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 const KIND: Record<string, { icon: LucideIcon; className: string }> = {
-  lead_discovered: { icon: Sparkles, className: "bg-primary-soft text-primary-soft-foreground" },
+  lead_discovered: { icon: UserPlus, className: "bg-primary-soft text-primary-soft-foreground" },
   source_run: { icon: Radar, className: "bg-info-soft text-info-soft-foreground" },
   agent_started: { icon: Bot, className: "bg-muted text-muted-foreground" },
   agent_finished: { icon: CheckCircle2, className: "bg-success-soft text-success-soft-foreground" },
@@ -51,7 +51,7 @@ export function ActivityFeed({ events }: { events: Activity[] }) {
               </span>
               <div className="min-w-0 flex-1">
                 <p className="line-clamp-2 text-sm leading-snug">{event.message}</p>
-                <p className="text-[11px] text-muted-foreground">{ago(event.created_at)}</p>
+                <p className="text-xs text-muted-foreground">{ago(event.created_at)}</p>
               </div>
             </div>
           );

@@ -1,28 +1,20 @@
-"""Free-tier email stack: SMTP sending, Mailpit inbox reading and a local syntax + MX verifier."""
+"""MIME building for outgoing email and the local syntax + MX verifier."""
 
 from __future__ import annotations
 
-import asyncio
-import hashlib
 import re
-import smtplib
-from datetime import UTC, datetime
 from email.message import EmailMessage
-from email.utils import formatdate, make_msgid
+from email.utils import formatdate
 from typing import Any, ClassVar
 
 import dns.asyncresolver
 import dns.exception
 import dns.resolver
-import httpx
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.adapters.email import DeliveryEvent, OutgoingEmail
-from app.adapters.mailbox import MailItem, parse_message
+from app.adapters.email import OutgoingEmail
 from app.adapters.verification import VerificationResult
 from app.db.models import VerificationStatus
-
-# ── SMTP ─────────────────────────────────────────────────────────────────────
 
 
 def build_mime(email: OutgoingEmail, message_id: str) -> EmailMessage:
@@ -50,118 +42,6 @@ def build_mime(email: OutgoingEmail, message_id: str) -> EmailMessage:
             filename=a.filename,
         )
     return msg
-
-
-class SmtpEmail:
-    """Sends through SMTP. In testing the host is Mailpit, which captures every message."""
-
-    name: ClassVar[str] = "smtp"
-    is_mock: ClassVar[bool] = False
-
-    def __init__(
-        self,
-        host: str,
-        port: int,
-        *,
-        domain: str,
-        user: str = "",
-        password: str = "",
-        starttls: bool = False,
-        mailpit_api_url: str = "",
-    ) -> None:
-        self._host, self._port = host, port
-        self._domain = domain
-        self._user, self._password, self._starttls = user, password, starttls
-        self._mailpit = mailpit_api_url.rstrip("/")
-
-    @property
-    def is_sandbox(self) -> bool:
-        """True when mail goes to Mailpit (captured locally, never delivered)."""
-        return bool(self._mailpit) and self._host in ("mailpit", "localhost", "127.0.0.1")
-
-    def message_id(self, idempotency_key: str) -> str:
-        digest = hashlib.sha256(idempotency_key.encode()).hexdigest()[:32]
-        return f"<{digest}@{self._domain}>"
-
-    def _send_sync(self, msg: EmailMessage) -> None:
-        with smtplib.SMTP(self._host, self._port, timeout=30) as smtp:
-            if self._starttls:
-                smtp.starttls()
-            if self._user:
-                smtp.login(self._user, self._password)
-            smtp.send_message(msg)
-
-    async def send(self, email: OutgoingEmail) -> str:
-        mid = self.message_id(email.idempotency_key) if email.idempotency_key else make_msgid()
-        await asyncio.to_thread(self._send_sync, build_mime(email, mid))
-        return mid
-
-    async def status(self, provider_id: str) -> DeliveryEvent:
-        """SMTP has no delivery API; in sandbox mode a message found in Mailpit = delivered."""
-        if self._mailpit:
-            async with httpx.AsyncClient(timeout=15) as c:
-                r = await c.get(
-                    f"{self._mailpit}/api/v1/search",
-                    params={"query": f"message-id:{provider_id.strip('<>')}", "limit": 1},
-                )
-                if r.status_code == 200 and r.json().get("messages"):
-                    return DeliveryEvent(
-                        provider_id=provider_id,
-                        status="delivered",
-                        occurred_at=datetime.now(UTC),
-                        detail="captured by Mailpit (sandbox — not really sent)",
-                    )
-        return DeliveryEvent(provider_id=provider_id, status="sent")
-
-
-# ── Mailpit inbox ────────────────────────────────────────────────────────────
-
-
-class MailpitMailbox:
-    """Reads replies and alert emails from Mailpit's API. Folders map to our addresses:
-    'INBOX'/'replies' → replies@<domain>, anything else (e.g. 'Alerts') → alerts@<domain>."""
-
-    name: ClassVar[str] = "mailpit"
-    is_mock: ClassVar[bool] = False
-
-    def __init__(self, api_url: str, *, reply_address: str, alerts_address: str) -> None:
-        self._api = api_url.rstrip("/")
-        self._reply, self._alerts = reply_address, alerts_address
-
-    def _address(self, folder: str) -> str:
-        return self._reply if folder.lower() in ("inbox", "replies") else self._alerts
-
-    async def fetch_unseen(self, folder: str, limit: int = 50) -> list[MailItem]:
-        addr = self._address(folder)
-        items: list[MailItem] = []
-        async with httpx.AsyncClient(timeout=30) as c:
-            r = await c.get(
-                f"{self._api}/api/v1/search",
-                params={"query": f"to:{addr} is:unread", "limit": limit},
-            )
-            r.raise_for_status()
-            for m in r.json().get("messages", []):
-                raw = await c.get(f"{self._api}/api/v1/message/{m['ID']}/raw")
-                if raw.status_code == 200:
-                    items.append(parse_message(str(m["ID"]), raw.content))
-        return items
-
-    async def mark_seen(self, folder: str, uids: list[str]) -> None:
-        if not uids:
-            return
-        async with httpx.AsyncClient(timeout=30) as c:
-            r = await c.put(f"{self._api}/api/v1/messages", json={"IDs": uids, "Read": True})
-            r.raise_for_status()
-
-    async def info(self) -> dict[str, Any] | None:
-        try:
-            async with httpx.AsyncClient(timeout=10) as c:
-                r = await c.get(f"{self._api}/api/v1/info")
-                r.raise_for_status()
-                data: dict[str, Any] = r.json()
-                return data
-        except httpx.HTTPError:
-            return None
 
 
 # ── local verifier ───────────────────────────────────────────────────────────

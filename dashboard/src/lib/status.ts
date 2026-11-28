@@ -29,6 +29,7 @@ export const LEAD_STATUS: Record<string, { label: string; tone: Tone }> = {
   failed: { label: "Failed", tone: "danger" },
   paused_budget: { label: "Paused (budget)", tone: "warning" },
   not_useful: { label: "Not useful", tone: "neutral" },
+  trashed: { label: "In trash", tone: "neutral" },
 };
 
 export const AGENT_STATE: Record<string, { label: string; tone: Tone }> = {
@@ -36,17 +37,17 @@ export const AGENT_STATE: Record<string, { label: string; tone: Tone }> = {
   idle: { label: "Idle", tone: "neutral" },
   failed: { label: "Failed", tone: "danger" },
   needs_api_key: { label: "Off · needs API key", tone: "neutral" },
-  off_testing_mode: { label: "Off in testing mode", tone: "neutral" },
+  off_paid_plan: { label: "Off · paid plan", tone: "neutral" },
   off: { label: "Off", tone: "neutral" },
   degraded: { label: "Degraded", tone: "warning" },
-  paused_budget: { label: "Paused (free cap / budget)", tone: "warning" },
+  paused_budget: { label: "Paused (limit reached)", tone: "warning" },
 };
 
 /** Integration state → what the Sources page shows (no key or paid-only = Off). */
 export const INTEGRATION_STATE: Record<string, { label: string; tone: Tone }> = {
   ready: { label: "Ready", tone: "success" },
   needs_api_key: { label: "Off · needs API key", tone: "neutral" },
-  off_testing_mode: { label: "Off in testing mode", tone: "neutral" },
+  off_paid_plan: { label: "Off · paid plan", tone: "neutral" },
   off: { label: "Off", tone: "neutral" },
   mock: { label: "Test fixture", tone: "warning" },
 };

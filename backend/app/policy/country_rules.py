@@ -29,7 +29,6 @@ class CountryRule(BaseModel):
     allowed_recipient_types: list[RecipientType] = Field(default_factory=list)
     requires_prior_consent: bool = True
     requires_unsubscribe: bool = True
-    requires_postal_address: bool = True
     requires_sender_identity: bool = True
     max_follow_ups: int = Field(default=0, ge=0, le=5)
     reviewed_by: str | None = None

@@ -33,7 +33,7 @@ from app.db.session import session_scope
 from app.orchestrator.pipeline import build_graph
 from app.quality.agent import QualityCheckAgent
 
-pytestmark = [pytest.mark.db, pytest.mark.usefixtures("db")]
+pytestmark = [pytest.mark.db, pytest.mark.usefixtures("db", "in_business_hours")]
 
 SITE = "https://acme.example.com/"
 HOME = """<html><head><title>Acme Plumbing Ltd</title><meta name="theme-color" content="#1d4ed8"></head>
@@ -108,10 +108,11 @@ async def fake_tests(
     }  # fmt: skip
 
 
-class Mailpit:
-    name: ClassVar[str] = "mailpit_fixture"
+class Outbox:
+    """Records every message and reports it delivered."""
+
+    name: ClassVar[str] = "outbox_fixture"
     is_mock: ClassVar[bool] = False
-    is_sandbox = True
 
     def __init__(self) -> None:
         self.inbox: list[OutgoingEmail] = []
@@ -126,12 +127,12 @@ class Mailpit:
 
 async def test_one_lead_through_the_whole_pipeline(tmp_path: Path) -> None:
     settings = Settings(_env_file=None, demo_mode=True, data_dir=tmp_path, sender_name="Sam",  # type: ignore[call-arg]
-                        sender_business_name="Northwind Studio", sender_postal_address="1 Test St",
+                        sender_business_name="Northwind Studio",
                         portfolio_url="https://northwind.studio")  # fmt: skip
     adapters = build_adapters(settings)
     adapters.fetcher = _fetcher()
-    mailpit = Mailpit()
-    adapters.email = mailpit
+    outbox = Outbox()
+    adapters.email = outbox
     agents = {
         "requirements": RequirementsAgent(),
         "contact_enrichment": ContactEnrichmentAgent(),
@@ -192,8 +193,8 @@ async def test_one_lead_through_the_whole_pipeline(tmp_path: Path) -> None:
     async with session_scope() as s:
         lead_row = await s.get(Lead, lead_id)
         msg = (await s.execute(select(Message))).scalar_one()
-    assert lead_row.status == LeadStatus.SENT and msg.sandbox  # type: ignore[union-attr]
-    email = mailpit.inbox[0]
+    assert lead_row.status == LeadStatus.SENT and msg.sent_at  # type: ignore[union-attr]
+    email = outbox.inbox[0]
     assert email.to == "info@acme.example.com" and "List-Unsubscribe" in email.headers
     assert {a.filename for a in email.attachments} >= {"website-audit.pdf", "website-preview.pdf"}
 
@@ -201,11 +202,11 @@ async def test_one_lead_through_the_whole_pipeline(tmp_path: Path) -> None:
 async def test_fast_lane_drafts_then_heavy_lane_redrafts_with_assets(tmp_path: Path) -> None:
     """V2 speed split: fast lane drafts without assets; heavy lane builds them and redrafts."""
     settings = Settings(_env_file=None, demo_mode=True, data_dir=tmp_path, sender_name="Sam",  # type: ignore[call-arg]
-                        sender_business_name="Northwind Studio", sender_postal_address="1 Test St",
+                        sender_business_name="Northwind Studio",
                         portfolio_url="https://northwind.studio")  # fmt: skip
     adapters = build_adapters(settings)
     adapters.fetcher = _fetcher()
-    adapters.email = Mailpit()
+    adapters.email = Outbox()
     agents = {
         "requirements": RequirementsAgent(),
         "contact_enrichment": ContactEnrichmentAgent(),

@@ -68,17 +68,16 @@ async def test_rerunning_a_source_never_duplicates() -> None:
 async def test_disabled_source_and_missing_key_do_not_crash() -> None:
     async with session_scope() as s:
         await ensure_source_rows(s, get_settings())
-        res = await run_source(s, get_adapters(), get_settings(), "reddit")
-        assert res.status == "disabled"
-        # Official Reddit API: a paid integration, off in testing mode (APP_TIER=free).
-        forced = await run_source(s, get_adapters(), get_settings(), "reddit", force=True)
-        assert forced.status == "off_testing_mode"
-        row = await s.get(Source, "reddit")
+        # A source switched off in the database does not run.
+        row = await s.get(Source, "companies_house")
         assert row is not None
-        assert row.last_status == "off_testing_mode"
-        # A free source without its key reports needs_api_key and never crashes.
+        row.enabled = False
+        res = await run_source(s, get_adapters(), get_settings(), "companies_house")
+        assert res.status == "disabled"
+        # Forced, a source without its key reports needs_api_key and never crashes.
         ch = await run_source(s, get_adapters(), get_settings(), "companies_house", force=True)
         assert ch.status == "needs_api_key"
+        assert (await s.get(Source, "companies_house")).last_status == "needs_api_key"  # type: ignore[union-attr]
 
 
 class _FlakyAgent:
@@ -132,7 +131,7 @@ async def test_api_endpoints() -> None:
         assert detail["evidence"]
         assert (await client.get(f"/api/leads/{uuid.uuid4()}")).status_code == 404
         sources = (await client.get("/api/sources")).json()
-        assert {s["key"] for s in sources} >= {"search_api", "rss", "reddit", "mock_demo"}
+        assert {s["key"] for s in sources} >= {"search_api", "rss", "social_providers", "mock_demo"}
         bad = await client.patch("/api/sources/rss", json={"config": {"_state": {}}})
         assert bad.status_code == 422
         bad_url = await client.patch(

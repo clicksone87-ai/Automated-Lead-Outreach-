@@ -450,9 +450,7 @@ class ProposalAgent:
             # Built from settings, not the stored URL: a tunnel set up after the build counts,
             # and a stored localhost URL can never reach an email.
             tunnel = await preview_base(ctx.settings, ctx.session)
-            preview_url = preview_public_url(
-                ctx.settings, preview_id_for(lead.id), tunnel.base_url
-            )
+            preview_url = preview_public_url(ctx.settings, preview_id_for(lead.id), tunnel.base_url)
             shots = preview.screenshots or {}
             for key in ("desktop", "mobile"):
                 if shots.get(key):

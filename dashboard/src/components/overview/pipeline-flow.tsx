@@ -113,7 +113,7 @@ export function PipelineFlow({ stages }: { stages: Overview["stages"] }) {
                     <div className="truncate text-xs font-medium text-muted-foreground group-hover:text-foreground" title={stage.label}>
                       {stage.label}
                     </div>
-                    <div className="tabular truncate text-[11px] text-muted-foreground">{stage.reached} reached</div>
+                    <div className="tabular truncate text-xs text-muted-foreground">{stage.reached} reached</div>
                   </div>
                 </Link>
               </motion.div>

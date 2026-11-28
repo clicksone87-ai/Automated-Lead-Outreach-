@@ -195,7 +195,6 @@ async def deliver(
     msg.message_id_header = provider_id if provider_id.startswith("<") else None
     msg.subject = subject
     msg.body_text = text
-    msg.sandbox = bool(getattr(adapters.email, "is_sandbox", False))
     msg.scheduled_for = None
     if getattr(adapters.email, "hands_off", False):
         msg.delivery_status = DeliveryStatus.DRAFTED

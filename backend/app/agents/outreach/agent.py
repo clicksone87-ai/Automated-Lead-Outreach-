@@ -1,7 +1,7 @@
 """Outreach agent: sends approved proposals.
 
-Every send passes the full policy gate first. Real sending waits for the recipient's business
-hours; the Mailpit sandbox delivers immediately unless `sandbox_respect_send_window` is set.
+Every send passes the full policy gate first. Gmail drafts wait for a person to press Send;
+direct sending waits for the recipient's business hours.
 """
 
 from __future__ import annotations
@@ -13,7 +13,7 @@ from typing import ClassVar
 
 from sqlalchemy import select
 
-from app.config import POSTAL_HOLD, SENDER_HOLD
+from app.config import SENDER_HOLD
 from app.db.models import (
     ApprovalStatus,
     Business,
@@ -67,12 +67,10 @@ class OutreachAgent:
                 False, LeadStatus.AWAITING_APPROVAL, "manual route: a human sends this proposal"
             )
 
-        sandbox = bool(getattr(ctx.adapters.email, "is_sandbox", False))
         verdict = await PolicyEngine(s, settings=ctx.settings).evaluate_outreach(
             lead,
             email=proposal.to_email,
             recipient_type=lead.recipient_type or "unknown",
-            sandbox=sandbox,
         )
         if not verdict.allowed:
             first = verdict.failures[0]
@@ -85,9 +83,6 @@ class OutreachAgent:
                 # Held, not failed: the draft is resumed by the draft sweep once real sender
                 # details are set (no Gmail draft and no send while they are placeholders).
                 return AgentOutcome(False, LeadStatus.APPROVED, SENDER_HOLD)
-            if first.check == "postal_address":
-                # Held the same way until SENDER_POSTAL_ADDRESS is set (draft sweep resumes it).
-                return AgentOutcome(False, LeadStatus.APPROVED, POSTAL_HOLD)
             return AgentOutcome(
                 False, status or LeadStatus.NEEDS_REVIEW, f"policy blocked sending: {first.reason}"
             )
@@ -104,7 +99,7 @@ class OutreachAgent:
         # A Gmail draft or compose link waits for a human, who chooses when to press Send.
         hands_off = bool(getattr(ctx.adapters.email, "hands_off", False))
         when = next_send_time(now, lead.timezone, lead.country, rs.sending_window)
-        if when > now and not hands_off and (not sandbox or rs.sandbox_respect_send_window):
+        if when > now and not hands_off:
             await schedule(
                 s, proposal=proposal, to=proposal.to_email, at=when, subject=proposal.subject
             )
@@ -138,18 +133,15 @@ class OutreachAgent:
         business = await s.get(Business, lead.business_id)
         if business is not None:
             business.cooldown_until = now + timedelta(days=rs.cooldown_days)
-        note = " (sandbox: captured by Mailpit, not really sent)" if msg.sandbox else ""
-        if msg.sandbox and when > now:
-            note += f"; outside business hours — would have waited until {when:%Y-%m-%d %H:%M} UTC"
         await activity.emit(
             s,
             "email_sent",
-            f"Proposal sent to {proposal.to_email}{note}",
+            f"Proposal sent to {proposal.to_email}",
             lead_id=lead.id,
             agent=self.name,
         )
-        return AgentOutcome(True, LeadStatus.SENT, f"sent to {proposal.to_email}{note}",
-                            {"message_id": str(msg.id), "sandbox": msg.sandbox})  # fmt: skip
+        return AgentOutcome(True, LeadStatus.SENT, f"sent to {proposal.to_email}",
+                            {"message_id": str(msg.id)})  # fmt: skip
 
     async def can_resume(self, ctx: AgentContext, lead_id: uuid.UUID) -> str | bool:
         """Allow outreach to re-run if it was halted on SENDER_HOLD or NEEDS_REVIEW and has an approved proposal."""
@@ -169,8 +161,7 @@ class OutreachAgent:
             return False
         msg = (
             await ctx.session.execute(
-                select(Message)
-                .where(
+                select(Message).where(
                     Message.proposal_id == latest.id,
                     Message.follow_up_number == 0,
                     Message.delivery_status.in_((DeliveryStatus.DRAFTED, DeliveryStatus.SENT)),

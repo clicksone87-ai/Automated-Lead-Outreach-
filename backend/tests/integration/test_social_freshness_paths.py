@@ -124,8 +124,8 @@ PROVIDER_ROUTES: dict[str, tuple[str, dict[str, Any]]] = {
         _scw(i, f"https://x.com/a/status/{n}", t) for n, (i, t) in enumerate(TRIPLE)]}}),
     "facebook": (f"{SCW}/facebook/search/posts", {"success": True, "data": {"items": [
         _scw(i, f"https://www.facebook.com/a/posts/{i}", t) for i, t in TRIPLE]}}),
-    "instagram": ("https://api.instagrapi.com/g2/hashtag/medias", {"items": [
-        {"pk": i, "code": i, "taken_at": t, "caption": {"text": "need a logo"}} for i, t in TRIPLE]}),
+    "instagram": (f"{SC}/instagram/search/hashtag", {"success": True, "posts": [
+        {"id": i, "shortcode": i, "taken_at": t, "caption": "need a logo"} for i, t in TRIPLE]}),
 }  # fmt: skip
 
 
@@ -135,7 +135,7 @@ async def test_every_provider_platform_drops_stale_and_undated_posts() -> None:
         respx.get(url).mock(return_value=httpx.Response(200, json=body))
     settings = _settings(
         ensembledata_api_token="e", scrapecreators_api_key="s", socialcrawl_api_key="c",
-        hikerapi_access_key="h", social_platforms=ALL,
+        social_platforms=ALL,
     )  # fmt: skip
     async with session_scope() as s:
         ctx = await _ctx(s, settings, {"platforms_per_run": 8})
@@ -146,7 +146,7 @@ async def test_every_provider_platform_drops_stale_and_undated_posts() -> None:
     assert all(lead.posted_at and lead.posted_at >= FRESH_DT - timedelta(seconds=1)
                for lead in leads)  # fmt: skip
     assert {lead.evidence_data["provider"] for lead in leads} == {
-        "ensembledata", "scrapecreators", "socialcrawl", "hikerapi"
+        "ensembledata", "scrapecreators", "socialcrawl"
     }  # fmt: skip
     assert all(v["seen"] == 3 and v["fresh"] == 1 for v in ctx.state["stats"].values())
 

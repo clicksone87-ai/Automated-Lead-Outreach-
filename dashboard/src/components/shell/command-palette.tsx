@@ -69,7 +69,7 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
                 key={s.key}
                 value={`run source ${s.label}`}
                 onSelect={() => {
-                  // Sources on a limited free tier are confirmed on the Sources page.
+                  // Sources with a limited allowance are confirmed on the Sources page.
                   if (s.manual_run.limited) go("/sources");
                   else runSource.mutate(s.key);
                   onOpenChange(false);

@@ -275,7 +275,7 @@ async def test_track_b_steps_confirm_prepare_assets_and_mark_sent(
         assert business.cooldown_until > datetime.now(UTC) + timedelta(days=1)
 
 
-async def test_track_b_contact_that_does_not_work_makes_the_lead_not_useful() -> None:
+async def test_track_b_contact_that_does_not_work_moves_the_lead_to_the_trash() -> None:
     from app.main import create_app  # noqa: PLC0415
 
     lead_id = await _lead(channel="contact_form")
@@ -286,11 +286,15 @@ async def test_track_b_contact_that_does_not_work_makes_the_lead_not_useful() ->
         failed = await client.post(f"/api/manual-outreach/{item_id}/contact-failed", json={})
         assert failed.status_code == 200 and failed.json()["status"] == ManualOutreachStatus.SKIPPED
         assert (await client.get("/api/manual-outreach")).json() == []
-        tab = (await client.get("/api/not-useful", params={"reason": "no_contact"})).json()
-        assert [row["id"] for row in tab["items"]] == [str(lead_id)]
+        trash = (await client.get("/api/trash")).json()
+        assert [row["id"] for row in trash["items"]] == [str(lead_id)] and trash["days"] == 15
+        assert trash["items"][0]["restores_to"] == LeadStatus.AWAITING_APPROVAL
+        assert str(lead_id) not in {
+            r["id"] for r in (await client.get("/api/leads")).json()["items"]
+        }
     async with session_scope() as s:
         lead = await s.get(Lead, lead_id)
-        assert lead is not None and lead.status == LeadStatus.NOT_USEFUL
+        assert lead is not None and lead.status == LeadStatus.TRASHED
         with pytest.raises(lanes.AssetsRequestError):
             await lanes.request_assets(s, lead_id, kinds=["logo"])
 

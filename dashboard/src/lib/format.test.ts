@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { countryName, flag, money, pct, titleCase, usd } from "./format";
+import { countryName, money, pct, titleCase, usd } from "./format";
 import { leadStatus } from "./status";
 
 describe("format", () => {
@@ -11,11 +11,9 @@ describe("format", () => {
     expect(pct(0.0312)).toBe("3.1%");
   });
 
-  it("renders countries and flags", () => {
+  it("renders country names", () => {
     expect(countryName("GB")).toBe("United Kingdom");
     expect(countryName(null)).toBe("Unknown");
-    expect(flag("US")).toBe("🇺🇸");
-    expect(flag(null)).toBe("🏳️");
   });
 
   it("title-cases identifiers", () => {

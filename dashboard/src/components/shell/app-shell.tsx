@@ -96,7 +96,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       </Sheet>
       <div className="flex min-w-0 flex-1 flex-col">
         <Topbar onOpenSearch={() => setPaletteOpen(true)} onOpenMobileNav={() => setMobileOpen(true)} />
-        <main id="main" className="page-glow scrollbar-thin flex-1 overflow-y-auto">
+        <main id="main" className="scrollbar-thin flex-1 overflow-y-auto">
           <div className="mx-auto w-full max-w-[1440px] px-4 py-6 md:px-8 md:py-8">{children}</div>
         </main>
       </div>

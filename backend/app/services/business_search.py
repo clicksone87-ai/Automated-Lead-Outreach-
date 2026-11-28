@@ -111,9 +111,7 @@ async def _fetch(
             settings.fr_recherche_entreprises_url, max_rps=settings.fr_recherche_max_rps
         ).search(job.city, job.category, limit)
     if src == "no_brreg":
-        return await NoBrreg(settings.no_brreg_api_url).search(
-            job.city, job.category, limit
-        )
+        return await NoBrreg(settings.no_brreg_api_url).search(job.city, job.category, limit)
     if src == "companies_house":
         return await CompaniesHouseSearch(_secret(settings.companies_house_api_key)).search(
             job.city, job.category, limit

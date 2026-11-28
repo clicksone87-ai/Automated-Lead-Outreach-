@@ -89,7 +89,7 @@ async def test_suppressed_recipient_is_never_sendable_at_any_stage() -> None:
             )
             fresh = await s.get(Lead, lead.id)
             verdict = await PolicyEngine(s).evaluate_outreach(fresh, email="owner@victim.example",  # type: ignore[arg-type]
-                                                              recipient_type="business", sandbox=True)  # fmt: skip
+                                                              recipient_type="business")  # fmt: skip
             assert not verdict.allowed and any(f.check == "suppression" for f in verdict.failures)
 
 
@@ -135,7 +135,7 @@ async def _sent(source: str, n: int, replies: int) -> None:
             s.add(p)
             await s.flush()
             s.add(Message(proposal_id=p.id, to_email=f"a{i}@{source}.example", idempotency_key=uuid.uuid4().hex,
-                          sent_at=datetime.now(UTC) - timedelta(days=1), delivery_status="sent", sandbox=False))  # fmt: skip
+                          sent_at=datetime.now(UTC) - timedelta(days=1), delivery_status="sent"))  # fmt: skip
             if i < replies:
                 from app.db.models import Reply  # noqa: PLC0415
 

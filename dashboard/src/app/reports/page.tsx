@@ -61,8 +61,7 @@ export default function ReportsPage() {
               <PanelHeader title="Funnel" description={`${dateTime(data.period_start)} – ${dateTime(data.period_end)}`} />
               <div className="p-4">
                 <FunnelChart funnel={data.funnel} />
-                <p className="mt-2 text-xs text-muted-foreground">{data.note} Sandbox sends: {data.funnel.sandbox_sent}.</p>
-              </div>
+                              </div>
             </Panel>
             <Panel>
               <PanelHeader title={`Leads found by ${dim}`} description="Top 10. Full numbers and reply rates in the table below." />
@@ -70,7 +69,7 @@ export default function ReportsPage() {
             </Panel>
           </div>
           <Panel>
-            <PanelHeader title={`By ${dim}`} description="Reply rates use real sends only (Mailpit sandbox sends are listed separately)." />
+            <PanelHeader title={`By ${dim}`} description="Which sources, services and countries bring replies." />
             <BreakdownTable rows={rows} />
           </Panel>
         </div>

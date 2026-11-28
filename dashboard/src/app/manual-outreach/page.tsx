@@ -5,13 +5,13 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/common/page-header";
 import { CardsSkeleton, EmptyState, ErrorState } from "@/components/common/states";
-import { StatusPill } from "@/components/common/status-pill";
 import { ManualSteps } from "@/components/outreach/manual-steps";
 import { Button } from "@/components/ui/button";
 import {
   type ManualOutreachItem,
   useConfirmContact,
   useContactFailed,
+  useContactFound,
   useManualMarkSent,
   useManualOutreach,
   useManualOutreachSkip,
@@ -50,13 +50,20 @@ function CopyButton({ text, label }: { text: string; label: string }) {
   );
 }
 
+const CHANNEL_LABELS: Record<string, string> = {
+  platform_reply: "Reply on the post or profile",
+  contact_form: "Website contact form",
+  find_contact: "No contact yet: find one",
+};
+
 function DraftCard({ item }: { item: ManualOutreachItem }) {
   const skip = useManualOutreachSkip();
   const confirm = useConfirmContact();
   const failed = useContactFailed();
+  const found = useContactFound();
   const prepare = usePrepareAssets();
   const sent = useManualMarkSent();
-  const pending = skip.isPending || confirm.isPending || failed.isPending || prepare.isPending || sent.isPending;
+  const pending = skip.isPending || confirm.isPending || failed.isPending || found.isPending || prepare.isPending || sent.isPending;
   const href = safeHref(item.post_link);
   const drafts = [
     ["Comment", item.comment],
@@ -68,7 +75,7 @@ function DraftCard({ item }: { item: ManualOutreachItem }) {
       <header className="mb-4 flex flex-wrap items-start justify-between gap-3">
         <div>
           <h2 className="font-semibold">{item.business_name ?? "Manual lead"}</h2>
-          <p className="text-sm text-muted-foreground">{item.channel}</p>
+          <p className="text-sm text-muted-foreground">{CHANNEL_LABELS[item.channel] ?? item.channel}</p>
         </div>
         {href ? (
           <a
@@ -77,7 +84,7 @@ function DraftCard({ item }: { item: ManualOutreachItem }) {
             rel="noopener noreferrer nofollow"
             className="inline-flex items-center gap-1 text-sm text-primary hover:underline"
           >
-            Open post <ExternalLink className="size-3.5" />
+            {item.channel === "find_contact" ? "Open where we found them" : "Open post"} <ExternalLink className="size-3.5" />
           </a>
         ) : null}
       </header>
@@ -97,6 +104,7 @@ function DraftCard({ item }: { item: ManualOutreachItem }) {
         pending={pending}
         onConfirm={() => confirm.mutate(item.id)}
         onContactFailed={() => failed.mutate(item.id)}
+        onContactFound={(value) => found.mutate({ id: item.id, value })}
         onPrepare={(kinds) => prepare.mutate({ id: item.id, kinds })}
         onMarkSent={() => sent.mutate(item.id)}
       />
@@ -115,15 +123,15 @@ export default function ManualOutreachPage() {
     <>
       <PageHeader
         title="Manual outreach"
-        description="Leads you reach by hand: confirm the contact works, prepare a logo or website preview if you like, send the message on the platform, then mark it as sent. Nothing is posted automatically."
-        actions={data ? <StatusPill tone={data.length ? "warning" : "success"}>{data.length} pending</StatusPill> : null}
+        description="Reach leads by hand with messages that are already written: check or find the contact, send the message, then mark it as sent. Leads with no contact you can find go to the trash."
+        actions={data ? <p className="tabular text-sm text-muted-foreground">{data.length} waiting</p> : null}
       />
       {isError ? (
         <ErrorState error={error} onRetry={() => refetch()} />
       ) : isLoading ? (
         <CardsSkeleton count={3} />
       ) : !data?.length ? (
-        <EmptyState icon={Inbox} title="No manual outreach queued" description="Track B leads will appear here." />
+        <EmptyState icon={Inbox} title="Nothing to send by hand" description="Leads reached through a post, profile, contact form or a contact you still have to find appear here." />
       ) : (
         <div className="grid gap-4">{data.map((item) => <DraftCard key={item.id} item={item} />)}</div>
       )}

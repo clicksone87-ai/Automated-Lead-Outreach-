@@ -109,7 +109,7 @@ export default function GmailOutboxPage() {
             ? `Track A: approved emails from ${data.sender || "your Gmail"}. ${MODE[data.mode] ?? ""} Press Send in Gmail, then Mark as sent here.`
             : "Track A: approved emails waiting in Gmail."
         }
-        actions={data ? <StatusPill tone={items.length ? "warning" : "success"}>{items.length} waiting</StatusPill> : null}
+        actions={data ? <p className="tabular text-sm text-muted-foreground">{items.length} waiting</p> : null}
       />
       <SenderIdentityBanner missing={data?.sender_identity_missing} />
       {isError ? (

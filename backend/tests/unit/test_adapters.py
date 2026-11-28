@@ -51,29 +51,21 @@ def test_integration_status_reports_missing_keys() -> None:
     assert st["gemini"].state == "needs_api_key"
     assert st["rss"].state == "ready"
     assert integration_status(_settings(gemini_api_key="k"))["gemini"].state == "ready"
-    # Paid tier: Brave is a selectable provider that needs its key.
-    paid = integration_status(_settings(app_tier="paid", search_provider="brave"))
-    assert paid["brave"].state == "needs_api_key"
-    paid2 = _settings(app_tier="paid", search_provider="brave", brave_search_api_key="k")
-    assert integration_status(paid2)["brave"].state == "ready"
+    # Paid plan: Resend is selectable and needs its key and sending domain.
+    paid = integration_status(_settings(app_tier="paid", email_provider="resend"))
+    assert paid["resend"].state == "needs_api_key"
+    paid2 = _settings(app_tier="paid", email_provider="resend", resend_api_key="k",
+                      sending_domain="d.com")  # fmt: skip
+    assert integration_status(paid2)["resend"].state == "ready"
 
 
-def test_paid_integrations_are_off_in_testing_mode_even_with_keys() -> None:
+def test_paid_only_integrations_stay_off_on_the_free_plan_even_with_keys() -> None:
     st = integration_status(
         _settings(
-            app_tier="free",
-            brave_search_api_key="k",
-            google_places_api_key="k",
-            resend_api_key="k",
-            sending_domain="d.com",
-            openai_api_key="k",
-            openai_text_model="m",
+            app_tier="free", email_provider="resend", resend_api_key="k", sending_domain="d.com"
         )
     )
-    for key in ("brave", "places", "resend", "openai", "reddit", "x", "meta",
-                "opencorporates"):  # fmt: skip
-        assert st[key].state == "off_testing_mode", key
-    assert not st["brave"].configured
+    assert st["resend"].state == "off_paid_plan" and not st["resend"].configured
     # ZeroBounce runs inside its free monthly allowance, with the local check as fallback.
     zb = integration_status(_settings(app_tier="free", email_verification_provider="zerobounce",
                                       email_verification_api_key="k"))["zerobounce"]  # fmt: skip
@@ -81,8 +73,8 @@ def test_paid_integrations_are_off_in_testing_mode_even_with_keys() -> None:
 
 
 def test_inactive_provider_is_off() -> None:
-    st = integration_status(_settings(app_tier="paid", openai_api_key="k", openai_text_model="m"))
-    assert st["openai"].state == "off"  # llm_provider=gemini by default
+    st = integration_status(_settings(app_tier="paid", resend_api_key="k", sending_domain="d.com"))
+    assert st["resend"].state == "off"  # email_provider=gmail by default
 
 
 async def test_registry_disabled_without_demo_mode() -> None:

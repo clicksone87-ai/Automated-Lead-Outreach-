@@ -16,7 +16,7 @@ from pydantic import SecretStr
 from app.adapters.apify import ApifyClient
 from app.adapters.base import AdapterUnavailableError
 from app.adapters.email import DisabledEmail, EmailAdapter, MockEmail, ResendEmail
-from app.adapters.email_free import LocalVerifier, MailpitMailbox, SmtpEmail
+from app.adapters.email_free import LocalVerifier
 from app.adapters.email_render import EmailRenderer, FixtureRenderer, ReactEmailRenderer
 from app.adapters.fetcher import SafeFetcher
 from app.adapters.gemini import GeminiLLM
@@ -25,16 +25,15 @@ from app.adapters.google import (
     DisabledPageSpeed,
     DisabledPlaces,
     GooglePageSpeed,
-    GooglePlaces,
     MockPageSpeed,
     MockPlaces,
     PageSpeedAdapter,
     PlacesAdapter,
 )
 from app.adapters.groq import FallbackLLM, GroqLLM
-from app.adapters.llm import LLMAdapter, MockLLM, OpenAILLM
+from app.adapters.llm import LLMAdapter, MockLLM
 from app.adapters.mailbox import DisabledMailbox, ImapMailbox, MailboxAdapter, MockMailbox
-from app.adapters.search import BraveSearch, DisabledSearch, MockSearch, SearchAdapter
+from app.adapters.search import DisabledSearch, MockSearch, SearchAdapter
 from app.adapters.search_free import ExaSearch, FallbackSearch, SerperPlaces, SerperSearch
 from app.adapters.search_router import (
     ScrapingDogSearch,
@@ -90,7 +89,7 @@ def _key(v: SecretStr | None) -> str:
     return v.get_secret_value() if v else ""
 
 
-def build_adapters(s: Settings) -> Adapters:  # noqa: PLR0915 - one flat decision per integration
+def build_adapters(s: Settings) -> Adapters:
     st = integration_status(s)
     mocks: set[str] = set()
 
@@ -114,19 +113,13 @@ def build_adapters(s: Settings) -> Adapters:  # noqa: PLR0915 - one flat decisio
             fallback_models=s.gemini_fallbacks,
             rpm=s.gemini_rpm,
         )
-    elif ready("openai"):
-        llm = OpenAILLM(_key(s.openai_api_key), s.openai_text_model, s.openai_vision_model)
     else:
-        env = ("GEMINI_API_KEY",) if s.llm_provider == "gemini" else ("OPENAI_API_KEY",)
-        llm = fallback(
-            "gemini" if s.llm_provider == "gemini" else "openai", MockLLM(), _DisabledLLM(env)
-        )
+        llm = fallback("gemini", MockLLM(), _DisabledLLM(("GEMINI_API_KEY",)))
 
     if s.llm_fallback_provider == "groq" and ready("groq") and not getattr(llm, "is_mock", False):
         llm = FallbackLLM(llm, GroqLLM(_key(s.groq_api_key), s.groq_model))
 
-    # Search router: SEARCH_PROVIDER_ORDER, each provider within its own cap (Brave only when
-    # selected and not in testing mode)
+    # Search router: SEARCH_PROVIDER_ORDER, each provider within its own cap
     serper = (
         SerperSearch(_key(s.serper_api_key), fallback_key=_key(s.serper_api_key_fallback))
         if ready("serper")
@@ -143,8 +136,6 @@ def build_adapters(s: Settings) -> Adapters:  # noqa: PLR0915 - one flat decisio
         "exa": lambda: ExaSearch(_key(s.exa_api_key)) if ready("exa") else None,
     }
     chain: list[SearchAdapter] = []
-    if s.search_provider == "brave" and ready("brave"):
-        chain.append(BraveSearch(_key(s.brave_search_api_key)))
     for name in s.search_order:
         adapter = builders.get(name, lambda: None)()
         if adapter is not None and adapter not in chain:
@@ -171,10 +162,9 @@ def build_adapters(s: Settings) -> Adapters:  # noqa: PLR0915 - one flat decisio
         else fallback("pagespeed", MockPageSpeed(), DisabledPageSpeed())
     )
 
+    # Business lookups (Google Business Profile) go through Serper's places endpoint.
     places: Any
-    if ready("places"):
-        places = GooglePlaces(_key(s.google_places_api_key))
-    elif serper is not None:
+    if serper is not None:
         places = SerperPlaces(serper)
     else:
         places = fallback("places", MockPlaces(), DisabledPlaces())
@@ -193,30 +183,22 @@ def build_adapters(s: Settings) -> Adapters:  # noqa: PLR0915 - one flat decisio
         )
     elif s.gmail_mode == "compose":
         email = GmailComposeLink(s.gmail_sender.strip())
-    elif ready("smtp"):
-        email = SmtpEmail(
-            s.smtp_host,
-            s.smtp_port,
-            domain=s.sender_domain,
-            user=s.smtp_user,
-            password=_key(s.smtp_password),
-            starttls=s.smtp_starttls,
-            mailpit_api_url=s.mailpit_api_url if ready("mailpit") else "",
-        )
     elif ready("resend"):
         email = ResendEmail(_key(s.resend_api_key))
     else:
         email = fallback("resend", MockEmail(), DisabledEmail())
 
+    # Replies are read from the same Gmail inbox the drafts go to.
     mailbox: Any
-    if ready("mailpit"):
-        mailbox = MailpitMailbox(
-            s.mailpit_api_url, reply_address=s.reply_address, alerts_address=s.alerts_address
+    if ready("mailbox"):
+        mailbox = ImapMailbox(
+            s.gmail_imap_host,
+            s.gmail_sender.strip(),
+            _key(s.gmail_app_password),
+            port=s.gmail_imap_port,
         )
-    elif ready("imap"):
-        mailbox = ImapMailbox(s.reply_imap_host, s.reply_imap_user, _key(s.reply_imap_password))
     else:
-        mailbox = fallback("imap", MockMailbox(), DisabledMailbox())
+        mailbox = fallback("mailbox", MockMailbox(), DisabledMailbox())
 
     adapters = Adapters(
         llm=llm,

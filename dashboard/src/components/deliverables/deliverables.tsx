@@ -88,7 +88,7 @@ function LogoCard({ lg }: { lg: LogoItem }) {
           <span className="text-xs text-muted-foreground">Not available</span>
         )}
         {view === "animated" && shown.src && (
-          <button type="button" onClick={() => setReplay((n) => n + 1)} className="absolute bottom-2 right-2 rounded-md bg-background/90 px-2 py-1 text-[11px] font-medium shadow-sm hover:bg-background">
+          <button type="button" onClick={() => setReplay((n) => n + 1)} className="absolute bottom-2 right-2 rounded-md bg-background/90 px-2 py-1 text-xs font-medium shadow-sm hover:bg-background">
             Replay
           </button>
         )}
@@ -101,7 +101,7 @@ function LogoCard({ lg }: { lg: LogoItem }) {
               type="button"
               onClick={() => setView(v.key)}
               aria-pressed={view === v.key}
-              className={cn("rounded-md px-2 py-0.5 text-[11px] font-medium", view === v.key ? "bg-secondary text-secondary-foreground" : "text-muted-foreground hover:bg-muted")}
+              className={cn("rounded-md px-2 py-0.5 text-xs font-medium", view === v.key ? "bg-secondary text-secondary-foreground" : "text-muted-foreground hover:bg-muted")}
             >
               {v.label}
             </button>
@@ -206,7 +206,7 @@ export function PreviewCard({ preview }: { preview: PreviewItem }) {
                 <img src={fileUrl(path) ?? ""} alt={`Design ${i + 1}: ${titleCase(name)}`} className="aspect-[4/3] w-full object-cover object-top transition-transform group-hover:scale-[1.02]" />
                 <span className="flex items-center justify-between px-2 py-1.5 text-xs">
                   <span className="font-medium">Design {i + 1} · {titleCase(name)}</span>
-                  {name === variant && <span className="rounded bg-primary-soft px-1.5 text-[10px] font-semibold text-primary-soft-foreground">Main</span>}
+                  {name === variant && <span className="rounded bg-primary-soft px-1.5 text-xs font-semibold text-primary-soft-foreground">Main</span>}
                 </span>
               </a>
             ))}

@@ -308,15 +308,15 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/free-tier": {
+    "/api/usage": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** Free Tier */
-        get: operations["free_tier_api_free_tier_get"];
+        /** Usage */
+        get: operations["usage_api_usage_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -532,9 +532,29 @@ export interface paths {
         put?: never;
         /**
          * Manual Outreach Contact Failed
-         * @description The route does not reach the lead: skipped, and the lead moves to "Not useful".
+         * @description No way to reach the lead: it moves to the trash (restorable for 15 days).
          */
         post: operations["manual_outreach_contact_failed_api_manual_outreach__item_id__contact_failed_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/manual-outreach/{item_id}/contact-found": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Manual Outreach Contact Found
+         * @description A person found a way to reach a lead that had none: an email address or a link.
+         */
+        post: operations["manual_outreach_contact_found_api_manual_outreach__item_id__contact_found_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -965,6 +985,74 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/completed": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Completed Leads */
+        get: operations["completed_leads_api_completed_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/trash": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Trash List */
+        get: operations["trash_list_api_trash_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/leads/{lead_id}/trash": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Trash Lead */
+        post: operations["trash_lead_api_leads__lead_id__trash_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/trash/{lead_id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Restore Lead */
+        post: operations["restore_lead_api_trash__lead_id__restore_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1172,6 +1260,57 @@ export interface components {
             /** Registry Source */
             registry_source: string | null;
         };
+        /** CompletedPage */
+        CompletedPage: {
+            /** Items */
+            items: components["schemas"]["CompletedRow"][];
+            /** Total */
+            total: number;
+            /** Page */
+            page: number;
+            /** Page Size */
+            page_size: number;
+        };
+        /** CompletedRow */
+        CompletedRow: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Title */
+            title: string | null;
+            /** Business Name */
+            business_name: string | null;
+            /** Source */
+            source: string;
+            /** Source Url */
+            source_url: string;
+            /** Country */
+            country: string | null;
+            /** Service Needed */
+            service_needed: string[];
+            /** Status */
+            status: string;
+            /** First Sent At */
+            first_sent_at: string | null;
+            /** Last Sent At */
+            last_sent_at: string | null;
+            /** Sent */
+            sent: components["schemas"]["SentItem"][];
+            /** Replies */
+            replies: components["schemas"]["ReplyItem"][];
+        };
+        /** ContactFoundIn */
+        ContactFoundIn: {
+            /** Value */
+            value: string;
+            /**
+             * Done By
+             * @default dashboard
+             */
+            done_by: string;
+        };
         /** ContactOut */
         ContactOut: {
             /**
@@ -1292,35 +1431,6 @@ export interface components {
             /** File Path */
             file_path: string | null;
         };
-        /** FreeTierOut */
-        FreeTierOut: {
-            /** App Tier */
-            app_tier: string;
-            /** Testing Mode */
-            testing_mode: boolean;
-            /** Quotas */
-            quotas: components["schemas"]["QuotaOut"][];
-            /** Serper Credits Live */
-            serper_credits_live?: number | null;
-            /** Apify Used Usd Live */
-            apify_used_usd_live?: number | null;
-            /** Apify Limit Usd Live */
-            apify_limit_usd_live?: number | null;
-            /** Apify Cycle End */
-            apify_cycle_end?: string | null;
-            /** Mailpit Messages */
-            mailpit_messages?: number | null;
-            /**
-             * Mailpit Url
-             * @default http://localhost:8025
-             */
-            mailpit_url: string;
-            /**
-             * Routes
-             * @default []
-             */
-            routes: components["schemas"]["ProviderRouteOut"][];
-        };
         /** GalleryItem */
         GalleryItem: {
             /**
@@ -1363,11 +1473,6 @@ export interface components {
              * @default free
              */
             app_tier: string;
-            /**
-             * Testing Mode
-             * @default true
-             */
-            testing_mode: boolean;
             /** Demo Mode */
             demo_mode: boolean;
             /** Integrations Missing */
@@ -1823,6 +1928,30 @@ export interface components {
             /** Reason */
             reason: string;
         };
+        /** ReplyItem */
+        ReplyItem: {
+            /**
+             * Received At
+             * Format: date-time
+             */
+            received_at: string;
+            /** From Email */
+            from_email: string;
+            /** Subject */
+            subject: string | null;
+            /** Classification */
+            classification: string | null;
+            /** Text */
+            text: string | null;
+        };
+        /** RestoreIn */
+        RestoreIn: {
+            /**
+             * Done By
+             * @default dashboard
+             */
+            done_by: string;
+        };
         /** SearchHit */
         SearchHit: {
             /** Kind */
@@ -1854,6 +1983,31 @@ export interface components {
             max_results: number;
             /** Sources */
             sources?: string[] | null;
+        };
+        /** SentItem */
+        SentItem: {
+            /** Kind */
+            kind: string;
+            /**
+             * Sent At
+             * Format: date-time
+             */
+            sent_at: string;
+            /** To */
+            to: string | null;
+            /** Channel */
+            channel: string;
+            /** Subject */
+            subject: string | null;
+            /** Text */
+            text: string | null;
+            /**
+             * Follow Up Number
+             * @default 0
+             */
+            follow_up_number: number;
+            /** By */
+            by?: string | null;
         };
         /** SettingsOut */
         SettingsOut: {
@@ -2003,6 +2157,19 @@ export interface components {
             /** To Proposal P90 S */
             to_proposal_p90_s: number | null;
         };
+        /** TrashIn */
+        TrashIn: {
+            /**
+             * Reason
+             * @default deleted from the dashboard
+             */
+            reason: string;
+            /**
+             * Done By
+             * @default dashboard
+             */
+            done_by: string;
+        };
         /**
          * TunnelOut
          * @description Where new preview links point: named tunnel, quick tunnel or none (screenshots only).
@@ -2014,6 +2181,29 @@ export interface components {
             base_url: string | null;
             /** Note */
             note: string;
+        };
+        /**
+         * UsageOut
+         * @description Provider usage against each plan's limit, plus live balances.
+         */
+        UsageOut: {
+            /** App Tier */
+            app_tier: string;
+            /** Quotas */
+            quotas: components["schemas"]["QuotaOut"][];
+            /** Serper Credits Live */
+            serper_credits_live?: number | null;
+            /** Apify Used Usd Live */
+            apify_used_usd_live?: number | null;
+            /** Apify Limit Usd Live */
+            apify_limit_usd_live?: number | null;
+            /** Apify Cycle End */
+            apify_cycle_end?: string | null;
+            /**
+             * Routes
+             * @default []
+             */
+            routes: components["schemas"]["ProviderRouteOut"][];
         };
         /** ValidationError */
         ValidationError: {
@@ -2631,7 +2821,7 @@ export interface operations {
             };
         };
     };
-    free_tier_api_free_tier_get: {
+    usage_api_usage_get: {
         parameters: {
             query?: never;
             header?: {
@@ -2648,7 +2838,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["FreeTierOut"];
+                    "application/json": components["schemas"]["UsageOut"];
                 };
             };
             /** @description Validation Error */
@@ -3061,6 +3251,45 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["ManualOutreachActionIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    manual_outreach_contact_found_api_manual_outreach__item_id__contact_found_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                item_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ContactFoundIn"];
             };
         };
         responses: {
@@ -3998,6 +4227,152 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["NotUsefulCounts"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    completed_leads_api_completed_get: {
+        parameters: {
+            query?: {
+                q?: string | null;
+                page?: number;
+                page_size?: number;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CompletedPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    trash_list_api_trash_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    trash_lead_api_leads__lead_id__trash_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                lead_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TrashIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    restore_lead_api_trash__lead_id__restore_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                lead_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RestoreIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
                 };
             };
             /** @description Validation Error */

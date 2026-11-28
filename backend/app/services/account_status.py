@@ -324,27 +324,6 @@ async def check_all(s: Settings, *, free_only: bool = False) -> list[StatusRow]:
                          f"1 search used {b.get('credits_used')} (cached={b.get('cached')}); HTTP {r.status_code}",
                          {"socialcrawl": {"remaining": rem, "unit": "credits"}})  # fmt: skip
 
-    async def hikerapi() -> StatusRow:
-        key = _k(s.hikerapi_access_key)
-        if not key:
-            return StatusRow(
-                "HikerAPI",
-                False,
-                "not_set",
-                None,
-                "HIKERAPI_ACCESS_KEY is empty: Instagram via HikerAPI stays off",
-            )
-        r = await c.get(
-            f"{s.hikerapi_base_url.rstrip('/')}/sys/balance", headers={"x-access-key": key}
-        )
-        return StatusRow(
-            "HikerAPI",
-            True,
-            "ok" if r.status_code == 200 else "failed",
-            r.text[:60],
-            f"HTTP {r.status_code}",
-        )
-
     async def zerobounce() -> StatusRow:
         key = _k(s.email_verification_api_key)
         if not key:
@@ -406,14 +385,6 @@ async def check_all(s: Settings, *, free_only: bool = False) -> list[StatusRow]:
             )
         return StatusRow("Gmail", True, "ok", f"{s.gmail_daily_send_cap}/day (our cap)", note)
 
-    async def mailpit() -> StatusRow:
-        if not s.mailpit_api_url:
-            return StatusRow("Mailpit", False, "not_set")
-        r = await c.get(f"{s.mailpit_api_url.rstrip('/')}/api/v1/info")
-        b = js(r)
-        return StatusRow("Mailpit", None, "ok" if r.status_code == 200 else "failed", None,
-                         f"{b.get('Messages')} messages, version {b.get('Version')}")  # fmt: skip
-
     async def overpass(url: str) -> StatusRow:
         label = f"Overpass {httpx.URL(url).host}"
         q = '[out:json][timeout:15];node["amenity"="cafe"](51.500,-0.130,51.505,-0.125);out 1;'
@@ -473,8 +444,7 @@ async def check_all(s: Settings, *, free_only: bool = False) -> list[StatusRow]:
         ("SerpAPI", serpapi), ("ScrapingDog", scrapingdog), ("Searlo", searlo), ("Tavily", tavily),
         ("Exa", exa), ("PageSpeed", pagespeed), ("Companies House", companies_house), ("Apify", apify),
         ("EnsembleData", ensembledata), ("ScrapeCreators", scrapecreators), ("SocialCrawl", socialcrawl),
-        ("HikerAPI", hikerapi), ("ZeroBounce", zerobounce), ("Resend", resend), ("Gmail", gmail),
-        ("Mailpit", mailpit),
+        ("ZeroBounce", zerobounce), ("Resend", resend), ("Gmail", gmail),
         *[(f"Overpass {u}", (lambda u=u: overpass(u))) for u in mirrors],
         ("FR recherche-entreprises", fr), ("NO brreg", brreg),
         ("GeoNames cities15000", lambda: head("GeoNames cities15000", "https://download.geonames.org/export/dump/cities15000.zip")),

@@ -1,6 +1,5 @@
 "use client";
 
-import { motion } from "framer-motion";
 import type { LucideIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { CountUp } from "./count-up";
@@ -24,28 +23,22 @@ export function StatCard({
   index?: number;
 }) {
   return (
-    <motion.div
-      initial={{ opacity: 0, y: 8 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.35, delay: index * 0.05, ease: [0.22, 1, 0.36, 1] }}
-    >
-      <Panel className={cn("lift relative flex h-full flex-col gap-3 overflow-hidden p-5", className)} as="div">
+    <div data-index={index}>
+      <Panel className={cn("relative flex h-full flex-col gap-3 overflow-hidden p-5", className)} as="div">
         <div className="flex items-center justify-between">
-          <span className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+          <span className="text-sm font-medium text-muted-foreground">
             {label}
           </span>
           {Icon && (
-            <span className="flex size-8 items-center justify-center rounded-xl bg-primary-soft ring-1 ring-inset ring-primary/15">
-              <Icon className="size-4 text-primary-soft-foreground" aria-hidden />
-            </span>
+            <Icon className="size-4 text-muted-foreground" aria-hidden />
           )}
         </div>
-        <div className="tabular font-display text-[2rem] font-semibold leading-none tracking-tight">
+        <div className="tabular text-3xl font-semibold leading-none tracking-tight">
           {typeof value === "number" ? <CountUp value={value} /> : value}
         </div>
         {hint && <div className="text-xs text-muted-foreground">{hint}</div>}
         {footer && <div className="mt-auto">{footer}</div>}
       </Panel>
-    </motion.div>
+    </div>
   );
 }

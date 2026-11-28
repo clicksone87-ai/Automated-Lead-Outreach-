@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 
-from app.config import POSTAL_HOLD, SENDER_HOLD
+from app.config import SENDER_HOLD
 from app.db.models import Business, Lead, LeadStatus
 from app.db.session import session_scope
 from app.orchestrator import lanes, scheduler
@@ -54,33 +54,6 @@ async def test_held_leads_resume_only_once_the_sender_is_real(
     monkeypatch.setattr(scheduler, "sender_placeholders", lambda s: [])
     await scheduler.draft_sweep({})
     assert queued == [held] and other not in queued
-
-
-async def test_postal_holds_resume_only_once_an_address_is_set(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    held = await _lead(LeadStatus.APPROVED, POSTAL_HOLD)
-    async with session_scope() as s:
-        assert await lanes.held_for_sender(s) == []
-        assert await lanes.held_for_sender(s, postal_set=True) == [held]
-
-    queued: list[uuid.UUID] = []
-
-    async def fake_enqueue(ids: Any) -> int:
-        queued.extend(ids)
-        return len(ids)
-
-    monkeypatch.setattr(lanes, "enqueue_drafts", fake_enqueue)
-    monkeypatch.setattr(lanes, "due_for_drafts", lambda *a, **k: _none())
-    monkeypatch.setattr(scheduler, "sender_placeholders", lambda s: [])
-
-    monkeypatch.setattr(scheduler, "postal_address_set", lambda s: False)
-    await scheduler.draft_sweep({})
-    assert queued == []  # no address yet: the US email keeps waiting
-
-    monkeypatch.setattr(scheduler, "postal_address_set", lambda s: True)
-    await scheduler.draft_sweep({})
-    assert queued == [held]
 
 
 async def _none() -> list[uuid.UUID]:

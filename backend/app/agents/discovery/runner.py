@@ -83,7 +83,7 @@ async def run_source(  # noqa: PLR0915 - linear bookkeeping, clearer in one plac
     status = integration_status(settings).get(source.integration)
     uses_mock = adapters.uses_mock(source.integration)
     if status is not None and not status.configured and not uses_mock:
-        row.last_status = status.state  # needs_api_key | off_testing_mode | off
+        row.last_status = status.state  # needs_api_key | off_paid_plan | off
         row.last_error = status.note or None
         row.last_run_at = datetime.now(UTC)
         return SourceRunResult(key, status.state)

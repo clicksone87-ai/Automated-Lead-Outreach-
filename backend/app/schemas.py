@@ -25,7 +25,7 @@ class TunnelOut(BaseModel):
 class IntegrationOut(BaseModel):
     key: str
     label: str
-    #: ready | needs_api_key | off_testing_mode | off  (mock: test suite only)
+    #: ready | needs_api_key | off_paid_plan | off  (mock: test suite only)
     state: str
     env_vars: list[str]
     paid: bool
@@ -40,7 +40,6 @@ class HealthOut(BaseModel):
     redis: bool
     app_mode: str
     app_tier: str = "free"
-    testing_mode: bool = True
     demo_mode: bool
     integrations_missing: int
 
@@ -72,17 +71,16 @@ class ProviderRouteOut(BaseModel):
     last_error_at: datetime | None = None
 
 
-class FreeTierOut(BaseModel):
+class UsageOut(BaseModel):
+    """Provider usage against each plan's limit, plus live balances."""
+
     app_tier: str
-    testing_mode: bool
     quotas: list[QuotaOut]
     #: live balances read from the providers (None when unavailable)
     serper_credits_live: int | None = None
     apify_used_usd_live: float | None = None
     apify_limit_usd_live: float | None = None
     apify_cycle_end: str | None = None
-    mailpit_messages: int | None = None
-    mailpit_url: str = "http://localhost:8025"
     routes: list[ProviderRouteOut] = []
 
 

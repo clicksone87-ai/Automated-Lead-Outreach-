@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import contextlib
 import logging
 from datetime import UTC, datetime, timedelta
 from typing import Any, ClassVar
@@ -14,8 +13,7 @@ from app.adapters.base import AdapterUnavailableError
 from app.adapters.registry import get_adapters
 from app.agents.discovery.runner import ensure_source_rows
 from app.agents.discovery.sources import SOURCES
-from app.agents.discovery.sources.reddit import sync_deletions
-from app.config import get_settings, integration_status, postal_address_set, sender_placeholders
+from app.config import get_settings, sender_placeholders
 from app.db.models import Source
 from app.db.session import session_scope
 from app.learning.report import run_weekly
@@ -82,14 +80,11 @@ async def fast_sweep(ctx: dict[str, Any]) -> int:
 
 async def draft_sweep(ctx: dict[str, Any]) -> int:
     """Resume reachable leads with a known need that stopped before their draft, and approved
-    emails that were held because the sender identity was still a placeholder (or, for
-    countries that need one, the postal address was not set)."""
-    settings = get_settings()
+    emails that were held because the sender identity was still a placeholder."""
     async with session_scope() as session:
         due = await lanes.due_for_drafts(session)
-        if not sender_placeholders(settings):
-            held = await lanes.held_for_sender(session, postal_set=postal_address_set(settings))
-            due += [lid for lid in held if lid not in due]
+        if not sender_placeholders(get_settings()):
+            due += [lid for lid in await lanes.held_for_sender(session) if lid not in due]
     return await lanes.enqueue_drafts(due)
 
 
@@ -109,16 +104,9 @@ async def heavy_picker(ctx: dict[str, Any]) -> int:
 
 
 async def reddit_deletion_sync(ctx: dict[str, Any]) -> int:
-    """Remove Reddit post text 30 days after discovery (no credits spent), and posts deleted on
-    Reddit sooner when the official API is approved."""
-    s = get_settings()
-    removed = 0
+    """Remove Reddit post text 30 days after discovery (no credits spent)."""
     async with session_scope() as session:
-        removed += await expire_reddit_text(session, get_adapters().storage)
-        if integration_status(s)["reddit"].configured:
-            with contextlib.suppress(AdapterUnavailableError):
-                removed += await sync_deletions(session, s)
-    return removed
+        return await expire_reddit_text(session, get_adapters().storage)
 
 
 async def _outreach(job: str) -> int:
@@ -152,6 +140,14 @@ async def ingest_replies(ctx: dict[str, Any]) -> int:
 
 async def follow_ups(ctx: dict[str, Any]) -> int:
     return await _outreach("follow_ups")
+
+
+async def purge_trash(ctx: dict[str, Any]) -> int:
+    """Delete leads that have been in the trash for more than 15 days."""
+    from app.services import trash  # noqa: PLC0415
+
+    async with session_scope() as session:
+        return await trash.purge(session)
 
 
 async def daily_backup(ctx: dict[str, Any]) -> str:
@@ -195,6 +191,7 @@ class SchedulerSettings:
         cron(draft_sweep, minute={9, 24, 39, 54}),
         cron(reddit_deletion_sync, hour={4}, minute={7}),
         cron(daily_backup, hour={3}, minute={15}),
+        cron(purge_trash, hour={3}, minute={45}),
         cron(send_due, minute=set(range(0, 60, 5))),
         cron(ingest_replies, minute=set(range(2, 60, 5))),
         cron(poll_delivery, minute={11, 26, 41, 56}),

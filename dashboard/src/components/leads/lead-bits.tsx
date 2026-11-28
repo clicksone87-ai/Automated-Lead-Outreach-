@@ -28,7 +28,7 @@ export function ServiceChips({ services }: { services: string[] }) {
   return (
     <div className="flex flex-wrap gap-1">
       {services.map((s) => (
-        <span key={s} className="rounded-md border bg-surface-raised px-1.5 py-0.5 text-[11px] font-medium">
+        <span key={s} className="rounded-md border bg-surface-raised px-1.5 py-0.5 text-xs font-medium">
           {SERVICES[s] ?? s}
         </span>
       ))}
@@ -39,7 +39,7 @@ export function ServiceChips({ services }: { services: string[] }) {
 export function LocaleCell({ country, language }: { country: string | null; language: string | null }) {
   return (
     <span className="inline-flex items-center gap-1.5 text-xs" title={`${countryName(country)} · ${languageName(language)}`}>
-      <span className="inline-flex min-w-7 justify-center rounded bg-muted px-1 font-mono text-[11px] font-medium">
+      <span className="inline-flex min-w-7 justify-center rounded bg-muted px-1 font-mono text-xs font-medium">
         {country ?? "??"}
       </span>
       <span className="text-muted-foreground">{language ? language.toUpperCase() : "—"}</span>
@@ -54,7 +54,7 @@ export function DemoBadge() {
   return (
     <Tooltip>
       <TooltipTrigger asChild>
-        <span className="inline-flex items-center gap-1 rounded-md bg-warning-soft px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-warning-soft-foreground">
+        <span className="inline-flex items-center gap-1 rounded-md bg-warning-soft px-1.5 py-0.5 text-xs font-semibold uppercase tracking-wide text-warning-soft-foreground">
           <FlaskConical className="size-3" aria-hidden /> Demo
         </span>
       </TooltipTrigger>

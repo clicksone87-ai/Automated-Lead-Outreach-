@@ -31,7 +31,7 @@ export type SearchHit = Schemas["SearchHit"];
 export type AuditRow = Schemas["AuditRow"];
 export type AuditPage = Schemas["AuditPage"];
 export type AuditDetail = Schemas["AuditDetail"];
-export type FreeTier = Schemas["FreeTierOut"];
+export type Usage = Schemas["UsageOut"];
 export type GalleryItem = Schemas["GalleryItem"];
 
 export class ApiError extends Error {

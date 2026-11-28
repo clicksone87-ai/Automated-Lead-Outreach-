@@ -37,7 +37,6 @@ class AutonomyStatus:
     can_move_up: bool
     next_stage: int | None
     conditions: list[Condition]
-    sandbox_only: bool
 
     def as_dict(self) -> dict[str, Any]:
         d = asdict(self)
@@ -61,21 +60,18 @@ async def status(session: AsyncSession) -> AutonomyStatus:
     rs = await runtime_settings.load(session)
     now = datetime.now(UTC)
     since30 = now - timedelta(days=30)
-    real = Message.sandbox.is_(False)
     sent = int(
         (
             await session.execute(
-                select(func.count()).select_from(Message).where(Message.sent_at >= since30, real)
+                select(func.count()).select_from(Message).where(Message.sent_at >= since30)
             )
         ).scalar_one()
     )
     bounced = int((await session.execute(select(func.count()).select_from(Message).where(
-        Message.sent_at >= since30, real, Message.delivery_status == DeliveryStatus.BOUNCED))).scalar_one())  # fmt: skip
+        Message.sent_at >= since30, Message.delivery_status == DeliveryStatus.BOUNCED))).scalar_one())  # fmt: skip
     complained = int((await session.execute(select(func.count()).select_from(Message).where(
-        Message.sent_at >= since30, real, Message.complained.is_(True)))).scalar_one())  # fmt: skip
-    sandbox_sent = int((await session.execute(select(func.count()).select_from(Message).where(
-        Message.sent_at.is_not(None), Message.sandbox.is_(True)))).scalar_one())  # fmt: skip
-    first_send = (await session.execute(select(func.min(Message.sent_at)).where(real))).scalar_one()
+        Message.sent_at >= since30, Message.complained.is_(True)))).scalar_one())  # fmt: skip
+    first_send = (await session.execute(select(func.min(Message.sent_at)))).scalar_one()
     bounce_rate = bounced / sent if sent else 0.0
     complaint_rate = complained / sent if sent else 0.0
     clean_days = (now - first_send).days if first_send else 0
@@ -128,7 +124,6 @@ async def status(session: AsyncSession) -> AutonomyStatus:
         can_move_up=next_stage is not None and all(c.met for c in conditions),
         next_stage=next_stage,
         conditions=conditions,
-        sandbox_only=sent == 0 and sandbox_sent > 0,
     )
 
 

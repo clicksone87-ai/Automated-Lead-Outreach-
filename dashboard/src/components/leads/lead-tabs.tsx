@@ -52,7 +52,7 @@ export function SourcePicker({ family, onChange, counts = [] }: {
             <Icon className="size-4 shrink-0" aria-hidden />
             {info.label}
             {countText !== undefined && (
-              <span className={cn("rounded-full px-1.5 py-0.5 text-[11px]", active ? "bg-primary-foreground/15" : "bg-muted")}>{countText}</span>
+              <span className={cn("rounded-full px-1.5 py-0.5 text-xs", active ? "bg-primary-foreground/15" : "bg-muted")}>{countText}</span>
             )}
           </button>
         );

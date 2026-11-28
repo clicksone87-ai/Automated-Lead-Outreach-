@@ -1,7 +1,7 @@
 """Learning loop: weekly report and guarded adjustments.
 
 A weight moves only with at least MIN_SAMPLE sends, by STEP at a time and within fixed bounds;
-every change is logged. Sandbox (Mailpit) messages never count.
+every change is logged.
 """
 
 from __future__ import annotations
@@ -71,7 +71,6 @@ async def build_report(
             "discovered": 0,
             "qualified": 0,
             "sent": 0,
-            "sandbox_sent": 0,
             "replied": 0,
             "positive": 0,
             "won": 0,
@@ -98,8 +97,7 @@ async def build_report(
                     dims[dim][v][f] += n
         for f, n in flags.items():
             funnel[f] += n
-    for msg, proposal, lead in sent_rows:
-        field = "sandbox_sent" if msg.sandbox else "sent"
+    for _msg, proposal, lead in sent_rows:
         got = replied.get(lead.id, set())
         rep = int(bool(got - {ReplyClass.AUTO_REPLY}))
         pos = int(bool(got & {ReplyClass.POSITIVE, ReplyClass.QUESTION}))
@@ -110,14 +108,12 @@ async def build_report(
         }  # fmt: skip
         for dim, vals in keys.items():
             for v in vals:
-                dims[dim][v][field] += 1
-                if not msg.sandbox:
-                    dims[dim][v]["replied"] += rep
-                    dims[dim][v]["positive"] += pos
-        funnel[field] += 1
-        if not msg.sandbox:
-            funnel["replied"] += rep
-            funnel["positive"] += pos
+                dims[dim][v]["sent"] += 1
+                dims[dim][v]["replied"] += rep
+                dims[dim][v]["positive"] += pos
+        funnel["sent"] += 1
+        funnel["replied"] += rep
+        funnel["positive"] += pos
 
     def table(d: dict[str, dict[str, int]]) -> list[dict[str, Any]]:
         rows = [{"key": k, **v, "reply_rate": _rate(v["replied"], v["sent"]),
@@ -129,7 +125,6 @@ async def build_report(
         "period_end": now.isoformat(),
         "funnel": funnel,
         "by": {dim: table(d) for dim, d in dims.items()},
-        "note": "Reply rates use real sends only; Mailpit sandbox sends are counted separately.",
     }
 
 

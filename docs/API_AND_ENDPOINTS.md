@@ -1,7 +1,7 @@
 # API and endpoints
 
 Reference for the HTTP API this system exposes and the external services it calls. It contains
-endpoint names, environment variable **names** and free-tier caps only, never key values.
+endpoint names, environment variable **names** and usage caps only, never key values.
 
 - Local API: `http://localhost:8000` (interactive docs at `/docs`). Every `/api/*` route accepts
   an optional `Authorization: Bearer <API_TOKEN>` header; it is required when `API_TOKEN` is set.
@@ -72,11 +72,21 @@ endpoint names, environment variable **names** and free-tier caps only, never ke
 |---|---|---|
 | GET | `/api/files/{path}` | Files |
 
-### free-tier
+### usage
 
 | Method | Path | Summary |
 |---|---|---|
-| GET | `/api/free-tier` | Free Tier |
+| GET | `/api/usage` | Usage |
+
+### lifecycle
+
+| Method | Path | Summary |
+|---|---|---|
+| GET | `/api/completed` | Completed leads with what was sent, when and how |
+| GET | `/api/trash` | Deleted leads, removed for good after 15 days |
+| POST | `/api/leads/{lead_id}/trash` | Move a lead to the trash |
+| POST | `/api/trash/{lead_id}/restore` | Restore a lead from the trash |
+| POST | `/api/manual-outreach/{item_id}/contact-found` | Save a contact a person found |
 
 ### gallery
 
@@ -254,13 +264,12 @@ Sources page under "Provider fallback").
 | EnsembleData | `GET https://ensembledata.com/apis/tt/keyword/search` | `token` query | TikTok | `SOCIAL_PROVIDER_DAILY_CAP` (free trial: 50 units/day) |
 | ScrapeCreators | `GET https://api.scrapecreators.com/v1/{reddit/search, threads/search, youtube/search, tiktok/search/keyword, instagram/search/hashtag, linkedin/search/posts}` | `x-api-key` | Reddit, Threads, YouTube, TikTok, Instagram, LinkedIn | `SOCIAL_PROVIDER_DAILY_CAP` (1 credit per search) |
 | SocialCrawl | `GET https://www.socialcrawl.dev/v1/{twitter/search/tweets?sort=latest, reddit/search?since=, facebook/search/posts, tiktok/search, linkedin/search/posts?sort_by=date_posted}` | `x-api-key` | X, Facebook, Reddit and LinkedIn fallback, TikTok fallback | `SOCIAL_PROVIDER_DAILY_CAP` (one-time 100 free credits; 1 per page, LinkedIn 5) |
-| HikerAPI | `GET {HIKERAPI_BASE_URL}/g2/hashtag/medias` | `x-access-key` | Instagram | `SOCIAL_PROVIDER_DAILY_CAP`; off until `HIKERAPI_ACCESS_KEY` is set; response shape unverified |
 | Apify | actor runs (`api.apify.com/v2/acts/...`) | `APIFY_API_TOKEN` (one token) | Facebook, Instagram only | `APIFY_MONTHLY_CAP_USD`, half per source |
 
 Provider order per platform (the next one takes over on an error or a full cap): TikTok
 EnsembleData > SocialCrawl > ScrapeCreators; Reddit ScrapeCreators > SocialCrawl; X SocialCrawl
 only (ScrapeCreators' X search is Google-indexed with no "latest" order); Threads, YouTube
-ScrapeCreators; Instagram HikerAPI > ScrapeCreators (plus Apify); Facebook SocialCrawl (plus
+ScrapeCreators; Instagram ScrapeCreators (plus Apify); Facebook SocialCrawl (plus
 Apify); LinkedIn ScrapeCreators > SocialCrawl. LinkedIn is read only through these LinkedIn
 endpoints: linkedin.com itself is never fetched, no cookies or logins.
 
@@ -311,10 +320,9 @@ one run at a time, up to 20 minutes); `geonames_refresh` daily at 02:41 UTC. By 
 
 | Service | How | Variables |
 |---|---|---|
-| Gmail (outreach) | App Password: IMAP APPEND to Drafts (`GMAIL_DELIVERY=draft`) or SMTP send (`send`); no App Password: compose links | `GMAIL_SENDER`, `GMAIL_APP_PASSWORD`, `GMAIL_DELIVERY`, `GMAIL_IMAP_*`, `GMAIL_SMTP_*`, `GMAIL_DAILY_SEND_CAP`, `REPLY_TO_EMAIL` |
-| Mailpit (testing sink) | SMTP `mailpit:1025`, API `:8025` | `SMTP_HOST`, `SMTP_PORT`, `MAILPIT_API_URL` |
+| Gmail (outreach) | App Password: IMAP APPEND to Drafts (`GMAIL_DELIVERY=draft`) or SMTP send (`send`); no App Password: compose links. Replies to our own emails are read from the same inbox over IMAP (left unread) | `GMAIL_SENDER`, `GMAIL_APP_PASSWORD`, `GMAIL_DELIVERY`, `GMAIL_IMAP_*`, `GMAIL_SMTP_*`, `GMAIL_DAILY_SEND_CAP`, `REPLY_TO_EMAIL` |
 | ZeroBounce | `GET https://api.zerobounce.net/v2/validate`, `/v2/getcredits`; local syntax + MX check as fallback | `EMAIL_VERIFICATION_API_KEY`, `ZEROBOUNCE_MONTHLY_CAP` |
-| Resend | kept for a later own sending domain | `RESEND_API_KEY`, `SENDING_DOMAIN` |
+| Resend | paid plan, kept for a later own sending domain | `RESEND_API_KEY`, `SENDING_DOMAIN` |
 
 ### Other
 

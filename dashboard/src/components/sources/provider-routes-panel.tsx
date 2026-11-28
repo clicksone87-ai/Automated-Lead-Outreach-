@@ -4,11 +4,11 @@ import { Route } from "lucide-react";
 import { Meter } from "@/components/common/meters";
 import { Panel, PanelHeader } from "@/components/common/panel";
 import { Skeleton } from "@/components/ui/skeleton";
-import type { FreeTier } from "@/lib/api";
-import { useFreeTier } from "@/lib/queries";
+import type { Usage } from "@/lib/api";
+import { useUsage } from "@/lib/queries";
 import { cn } from "@/lib/utils";
 
-type ProviderRoute = NonNullable<FreeTier["routes"]>[number];
+type ProviderRoute = NonNullable<Usage["routes"]>[number];
 
 const NAMES: Record<string, string> = {
   serper: "Serper",
@@ -34,7 +34,7 @@ function Usage({
   if (cap == null) return null;
   return (
     <div className="space-y-1">
-      <div className="flex justify-between text-[11px] text-muted-foreground">
+      <div className="flex justify-between text-xs text-muted-foreground">
         <span>{label}</span>
         <span className="tabular">
           {Math.round(used).toLocaleString()} /{" "}
@@ -74,7 +74,7 @@ function RouteRow({ r }: { r: ProviderRoute }) {
       <Usage label="This month" used={r.month_used} cap={r.month_cap} />
       {r.last_error && (
         <p
-          className="break-words text-[11px] text-muted-foreground"
+          className="break-words text-xs text-muted-foreground"
           title={r.last_error}
         >
           Last error
@@ -90,7 +90,7 @@ function RouteRow({ r }: { r: ProviderRoute }) {
 
 /** Search router and LLM fallback order: which provider is serving now, usage vs cap, last error. */
 export function ProviderRoutesPanel() {
-  const { data, isLoading } = useFreeTier();
+  const { data, isLoading } = useUsage();
   const routes = data?.routes ?? [];
   const groups = [
     { key: "search", title: "Web search router" },

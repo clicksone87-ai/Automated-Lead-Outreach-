@@ -129,25 +129,6 @@ services:
         limits: { memory: 512m }
     restart: unless-stopped
 
-  # Testing-mode mail sink: every outreach email lands here, nothing is really sent.
-  # UI http://localhost:8025 · SMTP localhost:1025 (mailpit:1025 inside the stack).
-  mailpit:
-    image: axllent/mailpit:v1.32.0
-    environment:
-      MP_DATABASE: /data/mailpit.db
-      MP_MAX_MESSAGES: "5000"
-      MP_SMTP_AUTH_ACCEPT_ANY: "1"
-      MP_SMTP_AUTH_ALLOW_INSECURE: "1"
-    ports:
-      - "127.0.0.1:8025:8025"
-      - "127.0.0.1:1025:1025"
-    volumes:
-      - mailpitdata:/data
-    deploy:
-      resources:
-        limits: { memory: 96m }
-    restart: unless-stopped
-
   # Database browser (http://localhost:8081, server: postgres, user/password/db: leads).
   adminer:
     image: adminer:5.5.1-standalone
@@ -198,5 +179,4 @@ services:
 volumes:
   pgdata:
   redisdata:
-  mailpitdata:
   sitebuilder:

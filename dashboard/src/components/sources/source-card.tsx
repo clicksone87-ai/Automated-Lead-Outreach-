@@ -188,14 +188,14 @@ export function SourceCard({ source, index }: { source: SourceOut; index: number
         </div>
       </dl>
 
-      {integ?.state === "off_testing_mode" && (
+      {integ?.state === "off_paid_plan" && (
         <p className="mx-5 mb-4 rounded-lg border bg-surface-sunken px-3 py-2 text-xs text-muted-foreground">
-          Paid integration — off while <span className="font-mono">APP_TIER=free</span>. It does nothing and never falls back to mock data.
+          Needs a paid plan. It switches on when you move this provider to paid.
         </p>
       )}
 
       {source.last_error && (source.last_status === "error" || source.last_status === "degraded") && (
-        <p className="mx-5 mb-3 truncate rounded-md bg-danger-soft px-2 py-1 font-mono text-[11px] text-danger-soft-foreground" title={source.last_error}>
+        <p className="mx-5 mb-3 truncate rounded-md bg-danger-soft px-2 py-1 font-mono text-xs text-danger-soft-foreground" title={source.last_error}>
           {source.last_error}
         </p>
       )}
@@ -221,11 +221,11 @@ export function SourceCard({ source, index }: { source: SourceOut; index: number
             description={
               <div className="space-y-2">
                 <p>
-                  This source spends a limited free tier. Manual runs are limited to one per hour, and a run is
-                  refused when it could go past a free-tier cap.
+                  This source spends a limited allowance. Manual runs are limited to one per hour, and a run is
+                  refused when it could go past the provider's limit.
                 </p>
                 {usage.length > 0 && (
-                  <ul className="space-y-0.5 rounded-md bg-surface-sunken px-3 py-2 font-mono text-[11px]">
+                  <ul className="space-y-0.5 rounded-md bg-surface-sunken px-3 py-2 font-mono text-xs">
                     {usage.map((line) => (
                       <li key={line}>{line}</li>
                     ))}
@@ -245,7 +245,7 @@ export function SourceCard({ source, index }: { source: SourceOut; index: number
       </div>
 
       {manual.limited && !manual.allowed && manual.reason && (
-        <p className="mx-5 mb-3 rounded-md bg-warning-soft px-2 py-1 text-[11px] text-warning-soft-foreground">{manual.reason}</p>
+        <p className="mx-5 mb-3 rounded-md bg-warning-soft px-2 py-1 text-xs text-warning-soft-foreground">{manual.reason}</p>
       )}
 
       <AnimatePresence initial={false}>

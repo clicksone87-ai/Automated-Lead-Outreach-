@@ -95,6 +95,7 @@ class LeadStatus(StrEnum):
     FAILED = "failed"
     PAUSED_BUDGET = "paused_budget"
     NOT_USEFUL = "not_useful"  # never worked; reason in leads.not_useful_reason
+    TRASHED = "trashed"  # deleted by a person; purged after TRASH_DAYS, restorable until then
 
 
 class EvidenceKind(StrEnum):
@@ -109,6 +110,8 @@ class ContactType(StrEnum):
     EMAIL = "email"
     CONTACT_FORM = "contact_form"
     PLATFORM_REPLY = "platform_reply"
+    # No route found yet but the need is known: assets are made and a person searches for one.
+    FIND_CONTACT = "find_contact"
 
 
 class VerificationStatus(StrEnum):
@@ -269,6 +272,9 @@ class Lead(Base):
     prefilter_reason: Mapped[str | None] = mapped_column(Text)
     # services.not_useful.NotUsefulReason when status is not_useful
     not_useful_reason: Mapped[str | None] = mapped_column(String(30), index=True)
+    # Trash: when the lead was deleted (purged after TRASH_DAYS) and the status to restore
+    trashed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)
+    trashed_from: Mapped[str | None] = mapped_column(String(30))
     # {"fast": {"queued", "started", "finished", "seconds", "stopped_at"}, "heavy": {...}}
     lane_timings: Mapped[dict[str, Any]] = mapped_column(
         JSONB, default=dict, server_default=text("'{}'::jsonb")
@@ -619,7 +625,7 @@ class Proposal(Base):
     approved_by: Mapped[str | None] = mapped_column(String(100))
     approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     rejection_reason: Mapped[str | None] = mapped_column(Text)
-    # recipient + route, and whether the transport is a sandbox (Mailpit)
+    # recipient + route
     to_email: Mapped[str | None] = mapped_column(String(320))
     contact_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("contacts.id", ondelete="SET NULL")
@@ -654,7 +660,6 @@ class Message(Base):
     subject: Mapped[str | None] = mapped_column(Text)
     message_id_header: Mapped[str | None] = mapped_column(String(300), index=True)
     body_text: Mapped[str | None] = mapped_column(Text)  # kept for Gmail drafts / compose links
-    sandbox: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     error: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = _created()
     updated_at: Mapped[datetime] = _updated()

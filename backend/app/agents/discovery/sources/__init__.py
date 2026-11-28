@@ -1,8 +1,8 @@
 """Registry of discovery sources (each its own module, enable/disable in settings).
 
-Only sources listed here can be scheduled, run or shown on the Sources page. Retired keys
-(Apify X and Reddit, Freelancer.com, job-board alert emails) are absent on purpose: X and
-Reddit come from the social providers, and freelance platforms are handled outside this system.
+Only sources listed here can be scheduled, run or shown on the Sources page. X, Reddit,
+LinkedIn and the other platforms come from the social providers; Facebook and Instagram also
+from Apify. Freelance platforms are handled outside this system.
 """
 
 from __future__ import annotations
@@ -14,12 +14,10 @@ from app.agents.discovery.proactive_triggers import (
     SiteHealthSource,
 )
 from app.agents.discovery.sources.mock_demo import MockDemoSource
-from app.agents.discovery.sources.reddit import RedditSource
-from app.agents.discovery.sources.registries import CompaniesHouseSource, OpenCorporatesSource
+from app.agents.discovery.sources.registries import CompaniesHouseSource
 from app.agents.discovery.sources.rss import RssSource
 from app.agents.discovery.sources.scout import ScoutProfilesSource
 from app.agents.discovery.sources.search_api import SearchApiSource
-from app.agents.discovery.sources.social import MetaSource, XSource
 from app.agents.discovery.sources.social_apify import ApifyFacebookSource, ApifyInstagramSource
 from app.agents.discovery.sources.social_providers import SocialProvidersSource
 from app.agents.discovery.sources.web_directory import WebDirectorySource
@@ -30,14 +28,9 @@ _ALL: list[DiscoverySource] = [
     WebDirectorySource(),
     RssSource(),
     CompaniesHouseSource(),
-    OpenCorporatesSource(),
     ApifyInstagramSource(),
     ApifyFacebookSource(),
     SocialProvidersSource(),
-    # Official platform APIs: kept, but disabled (off in testing mode).
-    RedditSource(),
-    XSource(),
-    MetaSource(),
     SiteHealthSource(),
     LocalSitesSource(),
     NoWebsiteSource(),

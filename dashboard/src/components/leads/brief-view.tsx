@@ -71,7 +71,7 @@ export function BriefView({ brief }: { brief: Record<string, unknown> }) {
           ["Timeline", b.timeline ?? "Not stated"],
         ].map(([label, value]) => (
           <div key={label}>
-            <dt className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">{label}</dt>
+            <dt className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{label}</dt>
             <dd className="mt-0.5 text-sm">{value}</dd>
           </div>
         ))}

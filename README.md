@@ -5,8 +5,7 @@ worldwide (every country except the excluded markets in `EXCLUDED_COUNTRIES`) th
 finds a verified way to contact them, audits their current site, drafts logo concepts and a
 website preview, and writes a personalised email that a person approves and sends from Gmail.
 
-Everything runs locally with Docker Compose. The default configuration uses free-tier APIs
-only. Approved emails become Gmail drafts (or Gmail compose links until an App Password is
+Everything runs locally with Docker Compose and works on live data. Approved emails become Gmail drafts (or Gmail compose links until an App Password is
 set); nothing is sent until a person presses Send in Gmail and marks it as sent.
 
 Setup, day-to-day operation, configuration and troubleshooting are in the [runbook](docs/RUNBOOK.md);
@@ -16,7 +15,7 @@ every endpoint and external service is listed in [API and endpoints](docs/API_AN
 
 - **Discovery** from a search router with free caps and fallback (Serper, SerpAPI,
   ScrapingDog, Searlo, Tavily, Exa), public social posts from the last 8 hours via licensed
-  providers (EnsembleData, ScrapeCreators, SocialCrawl, HikerAPI; Apify for Facebook and
+  providers (EnsembleData, ScrapeCreators, SocialCrawl; Apify for Facebook and
   Instagram) on TikTok, Reddit, X, Threads, YouTube, Instagram, Facebook and LinkedIn, Scout
   profiles without a website, Companies House, plus proactive triggers for broken or outdated
   local business sites. Freelance platforms are handled outside this system.
@@ -25,7 +24,8 @@ every endpoint and external service is listed in [API and endpoints](docs/API_AN
 - **Qualification**: intent scoring (LLM for explicit requests plus rule-based signals),
   country, language and time-zone detection, duplicate matching and cooldowns.
 - **Contact enrichment** from the lead's own post, the business website or a public social
-  bio. Addresses are verified (syntax + MX) and never guessed.
+  bio. Addresses are verified (syntax + MX) and never guessed. A lead with a known need but
+  no contact still gets its drafts and waits in Manual outreach for a person to find one.
 - **Website audit**: Playwright screenshots, axe-core, PageSpeed/Lighthouse lab data,
   technical SEO, security headers and a short vision review. Every finding links to stored
   evidence, and a PDF report is generated for the client.
@@ -39,8 +39,9 @@ every endpoint and external service is listed in [API and endpoints](docs/API_AN
 - **Proposals and outreach**: evidence-backed claims, React Email templates, an approval
   queue, Gmail drafts with attachments (Track A) or a copy-ready manual queue for leads without
   an email (Track B), "Mark as sent", follow-ups, reply classification, unsubscribe links and
-  a permanent suppression list.
-- **Policy layer in plain code**: budget and free-tier caps, country rules, send limits,
+  a permanent suppression list. Leads marked as sent move to **Completed**, with what was sent
+  and when; deleted leads wait in **Trash** for 15 days and can be restored until then.
+- **Policy layer in plain code**: budget and provider usage caps, country rules, send limits,
   suppression, one active outreach per business, and restricted actions that are never
   automated.
 - **Dashboard** for leads, audits, previews, approvals, inbox and deals, sources, weekly
@@ -60,7 +61,7 @@ flowchart LR
         pg[(Postgres 16)]
         redis[(Redis)]
         caddy[Caddy<br/>preview server]
-        mailpit[Mailpit]
+        gmail[Gmail<br/>drafts and replies]
     end
     ext[External APIs<br/>Gemini, Serper, Exa, Apify,<br/>Companies House, PageSpeed]
 
@@ -71,7 +72,7 @@ flowchart LR
     redis --> worker
     worker --> pg
     worker --> ext
-    worker -- SMTP --> mailpit
+    worker -- IMAP --> gmail
     worker -- static builds --> caddy
 ```
 
@@ -83,7 +84,8 @@ Discovery            sources and proactive triggers create leads with evidence
 Fast lane (every lead, target under 3 minutes)
   Prefilter          plain rules: sellers, stale posts, repeats, non-target countries
   Requirements       batch LLM scoring (many leads per call), brief, locale, gates
-  Contact            verified email or contact form; no route means the lead stops here
+  Contact            verified email or contact form; with a known need and no route, a person
+                     searches for one in Manual outreach
   Light audit        static SEO/security/outdated-site checks and cached PageSpeed
   Proposal           text-only draft with evidence-mapped claims
 Heavy lane (the day's best leads, or on request; target under 10 minutes)

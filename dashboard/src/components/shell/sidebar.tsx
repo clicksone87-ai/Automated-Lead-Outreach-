@@ -43,7 +43,7 @@ export function Sidebar({
       )}
       aria-label="Main navigation"
     >
-      <Link href="/" onClick={onNavigate} className={cn("flex h-16 items-center px-4", collapsed && "justify-center px-0")} aria-label="Leads Engine overview">
+      <Link href="/" onClick={onNavigate} className={cn("flex h-16 items-center px-4", collapsed && "justify-center px-0")} aria-label="Clicksone Leads overview">
         <BrandLockup live={live.connected} compact={collapsed} />
       </Link>
 
@@ -74,7 +74,7 @@ export function Sidebar({
                     {active && (
                       <motion.span
                         layoutId="nav-active"
-                        className="absolute inset-y-1.5 left-0 w-[3px] rounded-full bg-brand-gradient"
+                        className="absolute inset-y-1.5 left-0 w-[3px] rounded-full bg-sidebar-accent"
                         transition={{ duration: 0.25 }}
                       />
                     )}
@@ -84,7 +84,7 @@ export function Sidebar({
                     />
                     {!collapsed && <span className="truncate">{item.label}</span>}
                     {!collapsed && badge ? (
-                      <span className="tabular ml-auto rounded-full bg-brand-gradient px-1.5 text-[11px] font-semibold text-white">
+                      <span className="tabular ml-auto rounded-full bg-sidebar-active px-1.5 text-xs font-semibold text-sidebar-strong">
                         {badge}
                       </span>
                     ) : null}
@@ -121,7 +121,7 @@ export function Sidebar({
           >
             <ChevronsLeft className={cn("size-4 transition-transform", collapsed && "rotate-180")} aria-hidden />
             {!collapsed && <span>Collapse</span>}
-            {!collapsed && <kbd className="ml-auto rounded border border-sidebar-border px-1 font-mono text-[10px]">[</kbd>}
+            {!collapsed && <kbd className="ml-auto rounded border border-sidebar-border px-1 font-mono text-xs">[</kbd>}
           </button>
         </div>
       )}

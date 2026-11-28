@@ -18,7 +18,6 @@ from app.adapters.social import (
     PLATFORM_ORDER,
     TIMEOUT,
     EnsembleData,
-    HikerApi,
     ScrapeCreators,
     SocialCrawl,
     SocialProviderError,
@@ -174,21 +173,6 @@ async def test_socialcrawl_unified_schema() -> None:
     p = posts[0]
     assert (p.platform, p.id, p.author) == ("facebook", "3540", "Corner Shop")
     assert p.extra == {"language": "en"}
-
-
-@respx.mock
-async def test_hikerapi_uses_access_key_header() -> None:
-    route = respx.get("https://api.instagrapi.com/g2/hashtag/medias").mock(
-        return_value=httpx.Response(200, json={"items": [
-            {"pk": "1", "code": "ABC", "taken_at": FRESH, "caption": {"text": "need a logo"},
-             "user": {"username": "shop"}}]})
-    )  # fmt: skip
-    async with session_scope() as s:
-        posts = await HikerApi("hk", "https://api.instagrapi.com").search(
-            s, "instagram", "needalogo", agent="d"
-        )
-    assert route.calls[0].request.headers["x-access-key"] == "hk"
-    assert posts[0].url == "https://www.instagram.com/p/ABC/" and posts[0].author == "shop"
 
 
 @respx.mock

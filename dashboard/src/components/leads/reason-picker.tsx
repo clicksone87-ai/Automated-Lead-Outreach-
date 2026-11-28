@@ -55,7 +55,7 @@ export function ReasonPicker({ reason, counts, onChange }: {
             {key === undefined ? "All reasons" : labelFor(key)}
             <span
               data-testid={`count-${key ?? "all"}`}
-              className={cn("rounded-full px-1.5 py-0.5 text-[11px]", active ? "bg-primary-foreground/15" : "bg-muted")}
+              className={cn("rounded-full px-1.5 py-0.5 text-xs", active ? "bg-primary-foreground/15" : "bg-muted")}
             >
               {countFor(key)}
             </span>

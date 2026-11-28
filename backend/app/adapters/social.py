@@ -321,42 +321,6 @@ class SocialCrawl(_Provider):
         return out
 
 
-class HikerApi(_Provider):
-    """HikerAPI (Instagram): `x-access-key` header; /g2/hashtag/medias (relevance-ranked).
-    UNVERIFIED: no key yet, so the response shape is from the provider's docs only."""
-
-    name: ClassVar[str] = "hikerapi"
-    platforms: ClassVar[frozenset[str]] = frozenset({"instagram"})
-
-    def __init__(
-        self, api_key: str, base_url: str = "https://api.hikerapi.com",
-        client: httpx.AsyncClient | None = None,
-    ) -> None:  # fmt: skip
-        super().__init__(api_key, client)
-        self._base = base_url.rstrip("/")
-
-    async def search(
-        self, session: AsyncSession, platform: str, query: str, *, agent: str
-    ) -> list[SocialPost]:
-        tag = query.replace(" ", "").lstrip("#")
-        body = await self._get_json(
-            session, f"{self._base}/g2/hashtag/medias", params={"name": tag},
-            headers={"x-access-key": self._key}, agent=agent, what=f"instagram: #{tag}",
-        )  # fmt: skip
-        items = body.get("items") or body.get("medias") or _get(body, "response", "items") or []
-        out = []
-        for m in items:
-            if not isinstance(m, dict) or not m.get("code"):
-                continue
-            caption = m.get("caption")
-            text = caption.get("text") if isinstance(caption, dict) else m.get("caption_text")
-            out.append(SocialPost("instagram", str(m.get("pk") or m["code"]),
-                                  f"https://www.instagram.com/p/{m['code']}/", str(text or ""),
-                                  _get(m, "user", "username"), parse_time(m.get("taken_at")),
-                                  self.name))  # fmt: skip
-        return out
-
-
 # Which providers serve each platform, best first (free daily units and the large one-time
 # ScrapeCreators balance before SocialCrawl's small one; SocialCrawl alone has latest-first X).
 PLATFORM_ORDER: dict[str, tuple[str, ...]] = {
@@ -365,7 +329,7 @@ PLATFORM_ORDER: dict[str, tuple[str, ...]] = {
     "x": ("socialcrawl",),
     "threads": ("scrapecreators",),
     "youtube": ("scrapecreators",),
-    "instagram": ("hikerapi", "scrapecreators"),
+    "instagram": ("scrapecreators",),
     "facebook": ("socialcrawl",),
     "linkedin": ("scrapecreators", "socialcrawl"),
 }

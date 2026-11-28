@@ -80,7 +80,6 @@ def sender_props(settings: Settings) -> dict[str, str]:
     return {
         "name": settings.sender_name,
         "businessName": settings.sender_business_name,
-        "postalAddress": settings.sender_postal_address,
         "portfolioUrl": "" if is_local_url(portfolio) else portfolio,
     }
 

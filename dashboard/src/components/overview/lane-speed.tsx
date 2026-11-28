@@ -37,15 +37,15 @@ function LaneTile({ lane }: { lane: Schemas["LaneTiming"] }) {
       <div className="flex items-center justify-between gap-2">
         <p className="text-xs font-medium text-muted-foreground">{meta.label}</p>
         {empty ? (
-          <span className="inline-flex items-center gap-1 text-[11px] text-muted-foreground">
+          <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
             <Clock3 className="size-3" aria-hidden /> No runs yet
           </span>
         ) : ok ? (
-          <span className="inline-flex items-center gap-1 text-[11px] font-medium text-success">
+          <span className="inline-flex items-center gap-1 text-xs font-medium text-success">
             <CheckCircle2 className="size-3" aria-hidden /> Within target
           </span>
         ) : (
-          <span className="inline-flex items-center gap-1 text-[11px] font-medium text-warning">
+          <span className="inline-flex items-center gap-1 text-xs font-medium text-warning">
             <TriangleAlert className="size-3" aria-hidden /> Over target
           </span>
         )}
@@ -55,7 +55,7 @@ function LaneTile({ lane }: { lane: Schemas["LaneTiming"] }) {
         median · p90 {duration(lane.p90_s)} · target {duration(lane.target_s)} · {lane.leads} complete run{lane.leads === 1 ? "" : "s"}
         {lane.runs > lane.leads ? ` (${lane.runs} in total; early stops not timed)` : ""}
       </p>
-      <p className="mt-2 text-[11px] text-muted-foreground">{meta.hint}</p>
+      <p className="mt-2 text-xs text-muted-foreground">{meta.hint}</p>
     </div>
   );
 }

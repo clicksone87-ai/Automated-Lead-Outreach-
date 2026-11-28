@@ -1,4 +1,4 @@
-"""Command line: python -m app.cli {seed|run-cycle|run-source KEY|run-lead ID|backup|check-providers|account-status|purge-demo|clean-leads [--dry-run]|map-not-useful|reopen-markets [--dry-run]|geonames-refresh|osm-sweep [N]}."""
+"""Command line: python -m app.cli {seed|run-cycle|run-source KEY|run-lead ID|backup|check-providers|account-status|purge-demo|clean-leads [--dry-run]|map-not-useful|reopen-markets [--dry-run]|reopen-no-contact [--dry-run]|geonames-refresh|osm-sweep [N]}."""
 
 from __future__ import annotations
 
@@ -223,6 +223,17 @@ async def _reopen_markets(dry_run: bool) -> dict[str, object]:
     return {"dry_run": dry_run, "reopened": len(ids), "countries": countries, "queued": queued}
 
 
+async def _reopen_no_contact(dry_run: bool) -> dict[str, object]:
+    """Open "no contact" leads with a known need and send them to the fast lane."""
+    from app.orchestrator import lanes  # noqa: PLC0415
+    from app.services.reopen_no_contact import reopen_no_contact  # noqa: PLC0415
+
+    async with session_scope() as session:
+        ids = await reopen_no_contact(session, dry_run=dry_run)
+    queued = 0 if dry_run else await lanes.enqueue_fast(ids)
+    return {"dry_run": dry_run, "reopened": len(ids), "queued": queued}
+
+
 async def _map_not_useful() -> dict[str, object]:
     """Move leads stopped under the old never-useful statuses into "Not useful" (idempotent)."""
     async with session_scope() as session:
@@ -249,6 +260,7 @@ def main(argv: list[str] | None = None) -> int:
             "clean-leads",
             "map-not-useful",
             "reopen-markets",
+            "reopen-no-contact",
         ],
     )
     parser.add_argument(
@@ -259,7 +271,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--dry-run",
         action="store_true",
-        help="clean-leads / reopen-markets: count the leads, change nothing",
+        help="clean-leads / reopen-markets / reopen-no-contact: count the leads, change nothing",
     )
     args = parser.parse_args(argv)
     if args.command in ("run-source", "run-lead") and not args.target:
@@ -276,6 +288,8 @@ def main(argv: list[str] | None = None) -> int:
         runner = lambda: _clean_leads(args.dry_run)  # noqa: E731
     elif args.command == "reopen-markets":
         runner = lambda: _reopen_markets(args.dry_run)  # noqa: E731
+    elif args.command == "reopen-no-contact":
+        runner = lambda: _reopen_no_contact(args.dry_run)  # noqa: E731
     else:
         runner = {
             "seed": _seed,

@@ -1,5 +1,5 @@
 """Free-tier adapters with recorded responses (no live calls): Gemini, Serper, Exa, Apify,
-quotas, local verifier, SMTP MIME and the Mailpit inbox."""
+quotas, local verifier and MIME building."""
 
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ from sqlalchemy import func, select
 
 from app.adapters.apify import ApifyClient, _run_cost
 from app.adapters.email import EmailAttachment, OutgoingEmail
-from app.adapters.email_free import LocalVerifier, MailpitMailbox, build_mime
+from app.adapters.email_free import LocalVerifier, build_mime
 from app.adapters.gemini import BASE, GeminiLLM, GeminiUnavailableError, inline_refs
 from app.adapters.llm import LLMRequest
 from app.adapters.search_free import ExaSearch, FallbackSearch, SerperSearch
@@ -364,27 +364,6 @@ def test_smtp_mime_has_identity_unsubscribe_and_attachments() -> None:
     assert msg["Reply-To"] == "replies@test-agency.local"
     assert msg["List-Unsubscribe"].startswith("<http")
     assert [p.get_filename() for p in msg.iter_attachments()] == ["audit.pdf"]
-
-
-@respx.mock
-async def test_mailpit_mailbox_reads_only_our_address() -> None:
-    raw = (b"From: Owner <owner@biz.com>\r\nTo: replies@test-agency.local\r\nSubject: Re: Hello\r\n"
-           b"Message-ID: <r1@biz.com>\r\nIn-Reply-To: <id@test-agency.local>\r\n\r\nYes please, send a quote.")  # fmt: skip
-    search = respx.get("http://mailpit:8025/api/v1/search").mock(
-        return_value=httpx.Response(200, json={"messages": [{"ID": "abc"}]})
-    )
-    respx.get("http://mailpit:8025/api/v1/message/abc/raw").mock(
-        return_value=httpx.Response(200, content=raw)
-    )
-    mark = respx.put("http://mailpit:8025/api/v1/messages").mock(return_value=httpx.Response(200))
-    box = MailpitMailbox(
-        "http://mailpit:8025", reply_address="replies@test-agency.local", alerts_address="alerts@x"
-    )
-    items = await box.fetch_unseen("INBOX")
-    assert items[0].in_reply_to == "<id@test-agency.local>" and "quote" in items[0].text
-    assert search.calls[0].request.url.params["query"] == "to:replies@test-agency.local is:unread"
-    await box.mark_seen("INBOX", ["abc"])
-    assert json.loads(mark.calls[0].request.content) == {"IDs": ["abc"], "Read": True}
 
 
 @respx.mock

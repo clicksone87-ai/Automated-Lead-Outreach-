@@ -8,7 +8,13 @@ from contextlib import asynccontextmanager
 from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api import discovery_routes, not_useful_routes, ops_routes, outreach_routes
+from app.api import (
+    discovery_routes,
+    lifecycle_routes,
+    not_useful_routes,
+    ops_routes,
+    outreach_routes,
+)
 from app.api.deps import require_token
 from app.api.routes import public, router
 from app.config import get_settings, log_missing_integrations
@@ -44,6 +50,7 @@ def create_app() -> FastAPI:
     app.include_router(ops_routes.router, dependencies=[Depends(require_token)])
     app.include_router(discovery_routes.router, dependencies=[Depends(require_token)])
     app.include_router(not_useful_routes.router, dependencies=[Depends(require_token)])
+    app.include_router(lifecycle_routes.router, dependencies=[Depends(require_token)])
     return app
 
 

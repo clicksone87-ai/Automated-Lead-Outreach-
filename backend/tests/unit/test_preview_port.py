@@ -47,7 +47,7 @@ def test_no_proxying_of_any_kind(block: str) -> None:
     used = set(directives(block))
     for forbidden in ("reverse_proxy", "php_fastcgi", "forward_auth", "import", "invoke", "map"):
         assert forbidden not in used, forbidden
-    for upstream in ("api:", "dashboard:", ":8000", ":3000", "adminer", "mailpit"):
+    for upstream in ("api:", "dashboard:", ":8000", ":3000", "adminer"):
         assert upstream not in block, upstream
 
 

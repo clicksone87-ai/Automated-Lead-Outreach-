@@ -11,12 +11,15 @@ import {
   Mail,
   MessageSquare,
   Palette,
+  RotateCcw,
   RotateCw,
   Shield,
-  Sparkles,
+  PackagePlus,
   ShieldAlert,
+  Trash2,
   XCircle,
 } from "lucide-react";
+import { ConfirmDialog } from "@/components/common/confirm-dialog";
 import { Panel, PanelHeader } from "@/components/common/panel";
 import { EmptyState, ErrorState, RowsSkeleton } from "@/components/common/states";
 import { LogoGrid, PreviewCard } from "@/components/deliverables/deliverables";
@@ -26,17 +29,18 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { fileUrl, type LeadDetail } from "@/lib/api";
 import { ago, countryName, dateTime, languageName, titleCase } from "@/lib/format";
 import { duration } from "@/components/overview/lane-speed";
+import { useRestoreLead, useTrashLead } from "@/lib/lifecycle";
 import { useGenerateAssets, useLead, useRerunLead } from "@/lib/queries";
 import { AGENT_LABELS, TRIGGERS } from "@/lib/status";
 import { cn } from "@/lib/utils";
 import { AuditSummaryCard, BriefView } from "./brief-view";
 import { latestTrackB, ManualDrafts } from "./manual-drafts";
-import { DemoBadge, IntentBar, LeadStatusPill, ServiceChips } from "./lead-bits";
+import { IntentBar, LeadStatusPill, ServiceChips } from "./lead-bits";
 
 function Fact({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <div className="min-w-0">
-      <dt className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">{label}</dt>
+      <dt className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{label}</dt>
       <dd className="mt-0.5 truncate text-sm">{children}</dd>
     </div>
   );
@@ -94,7 +98,7 @@ function Timeline({ detail }: { detail: LeadDetail }) {
           <div className="min-w-0 flex-1 pb-1">
             <div className="flex flex-wrap items-baseline justify-between gap-x-3">
               <p className="text-sm font-medium">{item.title}</p>
-              <time className="text-[11px] text-muted-foreground" dateTime={item.at}>
+              <time className="text-xs text-muted-foreground" dateTime={item.at}>
                 {dateTime(item.at)}
               </time>
             </div>
@@ -167,6 +171,8 @@ export function LeadDetailView({ id, compact = false }: { id: string; compact?: 
   const { data, isLoading, isError, error, refetch } = useLead(id);
   const rerun = useRerunLead();
   const assets = useGenerateAssets();
+  const trash = useTrashLead();
+  const restore = useRestoreLead();
 
   if (isLoading) return <RowsSkeleton rows={8} />;
   if (isError || !data) return <ErrorState error={error} onRetry={() => refetch()} />;
@@ -181,7 +187,6 @@ export function LeadDetailView({ id, compact = false }: { id: string; compact?: 
         <div className="min-w-0 space-y-1.5">
           <div className="flex flex-wrap items-center gap-2">
             <LeadStatusPill status={lead.status} />
-            {lead.is_demo && <DemoBadge />}
             <span className="text-xs text-muted-foreground">found {ago(lead.created_at)}</span>
           </div>
           <h2 className={cn("font-semibold tracking-tight", compact ? "text-lg" : "text-2xl")}>
@@ -201,13 +206,31 @@ export function LeadDetailView({ id, compact = false }: { id: string; compact?: 
               disabled={assets.isPending || heavyBusy || !data.brief}
               title={!data.brief ? "Available once the Requirements agent has written a brief" : "Logo concepts, a website preview and the full audit (heavy lane)"}
             >
-              <Sparkles className={cn("size-3.5", (assets.isPending || heavyBusy) && "animate-pulse")} />
+              <PackagePlus className="size-3.5" />
               {heavyBusy ? "Generating assets…" : "Generate assets"}
             </Button>
           )}
           <Button variant="outline" size="sm" onClick={() => rerun.mutate(lead.id)} disabled={rerun.isPending}>
             <RotateCw className={cn("size-3.5", rerun.isPending && "animate-spin")} /> Re-run pipeline
           </Button>
+          {lead.status === "trashed" ? (
+            <Button variant="outline" size="sm" onClick={() => restore.mutate(lead.id)} disabled={restore.isPending}>
+              <RotateCcw className="size-3.5" /> Restore
+            </Button>
+          ) : (
+            <ConfirmDialog
+              trigger={
+                <Button variant="ghost" size="sm" className="text-muted-foreground hover:text-destructive" disabled={trash.isPending}>
+                  <Trash2 className="size-3.5" /> Move to trash
+                </Button>
+              }
+              title="Move this lead to the trash?"
+              description="It leaves every list straight away. You can restore it from Trash for 15 days; after that it is removed for good."
+              confirmLabel="Move to trash"
+              destructive
+              onConfirm={() => trash.mutate({ id: lead.id, reason: "deleted from the lead page" })}
+            />
+          )}
         </div>
       </div>
 
@@ -250,7 +273,7 @@ export function LeadDetailView({ id, compact = false }: { id: string; compact?: 
         <TabsContent value="evidence" className="space-y-3 pt-4">
           {data.raw_text && (
             <Panel as="div" className="p-4">
-              <p className="mb-1 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">Original text</p>
+              <p className="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">Original text</p>
               <p className="whitespace-pre-wrap text-sm leading-relaxed">{data.raw_text}</p>
             </Panel>
           )}
@@ -260,7 +283,7 @@ export function LeadDetailView({ id, compact = false }: { id: string; compact?: 
                 <StatusPill tone="info" dot={false}>
                   <FileText className="size-3" aria-hidden /> {titleCase(e.kind)}
                 </StatusPill>
-                <span className="text-[11px] text-muted-foreground">captured {dateTime(e.captured_at)}</span>
+                <span className="text-xs text-muted-foreground">captured {dateTime(e.captured_at)}</span>
               </div>
               {e.url && <SafeLink href={e.url}><span className="break-all text-xs">{e.url}</span></SafeLink>}
               {e.excerpt && <p className="line-clamp-4 text-xs text-muted-foreground">{e.excerpt}</p>}
@@ -348,7 +371,7 @@ export function LeadDetailView({ id, compact = false }: { id: string; compact?: 
         </TabsContent>
       </Tabs>
 
-      <p className="flex items-center gap-1 text-[11px] text-muted-foreground">
+      <p className="flex items-center gap-1 text-xs text-muted-foreground">
         <Clock className="size-3" aria-hidden /> Updated {ago(lead.updated_at)} · ID <span className="font-mono">{lead.id}</span>
       </p>
     </div>

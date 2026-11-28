@@ -1,5 +1,5 @@
-"""Owner decision: while the sender identity is a placeholder, no Gmail draft and no send. The
-postal address is optional (owner decision 2026-11-25); a "Test …" one is still a placeholder."""
+"""Owner decision: while the sender identity is a placeholder, no Gmail draft and no send. No
+postal address is used: the business works virtually (owner decision 2026-11-28)."""
 
 from __future__ import annotations
 
@@ -7,13 +7,12 @@ from typing import Any
 
 import pytest
 
-from app.config import Settings, integration_status, postal_address_set, sender_placeholders
+from app.config import Settings, integration_status, sender_placeholders
 
 REAL = {
-    "sender_name": "Sam Carter",
-    "sender_business_name": "Northwind Studio",
-    "sender_postal_address": "12 High Street, Leeds LS1 4AP",
-    "portfolio_url": "https://northwind.studio",
+    "sender_name": "Clicksone Team",
+    "sender_business_name": "Clicksone",
+    "portfolio_url": "https://www.clicksone.com",
 }
 
 
@@ -23,7 +22,9 @@ def _s(**kw: Any) -> Settings:
 
 def test_real_sender_identity_is_ready() -> None:
     assert sender_placeholders(_s()) == []
-    assert integration_status(_s())["sender_identity"].configured
+    status = integration_status(_s())["sender_identity"]
+    assert status.configured
+    assert status.env_vars == ("SENDER_NAME", "SENDER_BUSINESS_NAME", "PORTFOLIO_URL")
 
 
 @pytest.mark.parametrize(
@@ -31,7 +32,6 @@ def test_real_sender_identity_is_ready() -> None:
     [
         ("sender_name", "Test Sender", "SENDER_NAME"),
         ("sender_business_name", "Test Agency", "SENDER_BUSINESS_NAME"),
-        ("sender_postal_address", "Test Address", "SENDER_POSTAL_ADDRESS"),
         ("portfolio_url", "https://example.com", "PORTFOLIO_URL"),
         ("portfolio_url", "https://www.example.org/work", "PORTFOLIO_URL"),
         ("portfolio_url", "", "PORTFOLIO_URL"),
@@ -45,21 +45,5 @@ def test_placeholders_are_caught(field: str, value: str, env: str) -> None:
     assert not integration_status(s)["sender_identity"].configured
 
 
-def test_postal_address_is_optional() -> None:
-    s = _s(sender_postal_address="")
-    assert sender_placeholders(s) == []
-    assert integration_status(s)["sender_identity"].configured
-    assert integration_status(s)["sender_identity"].env_vars == (
-        "SENDER_NAME",
-        "SENDER_BUSINESS_NAME",
-        "PORTFOLIO_URL",
-    )
-    assert not postal_address_set(s)
-    assert postal_address_set(_s())
-    assert not postal_address_set(_s(sender_postal_address="Test Address"))
-
-
 def test_words_that_only_contain_test_are_real() -> None:
-    assert sender_placeholders(_s(sender_postal_address="1 Test Street, Leeds")) == []
-    assert postal_address_set(_s(sender_postal_address="1 Test Street, Leeds"))
     assert sender_placeholders(_s(sender_business_name="Testa Bakery")) == []

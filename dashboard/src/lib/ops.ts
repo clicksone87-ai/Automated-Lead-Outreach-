@@ -11,7 +11,6 @@ export interface DimRow {
   discovered: number;
   qualified: number;
   sent: number;
-  sandbox_sent: number;
   replied: number;
   positive: number;
   won: number;

@@ -40,7 +40,7 @@ function Num({ value, label }: { value: number; label: string }) {
   return (
     <div className="min-w-0">
       <p className="text-sm font-semibold tabular-nums">{value.toLocaleString()}</p>
-      <p className="truncate text-[11px] text-muted-foreground">{label}</p>
+      <p className="truncate text-xs text-muted-foreground">{label}</p>
     </div>
   );
 }
@@ -80,7 +80,7 @@ function Row({ p, max, days, recentHours }: { p: Stat; max: number; days: number
       </div>
       <div className="space-y-1">
         {days > 1 ? <DailyColumns daily={p.daily} label={p.label} /> : <div className="h-8" />}
-        <p className="text-[11px] text-muted-foreground">
+        <p className="text-xs text-muted-foreground">
           {p.last_run_at ? `ran ${ago(p.last_run_at)}` : "never ran"} · {p.runs} runs
         </p>
       </div>

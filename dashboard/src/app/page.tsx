@@ -1,6 +1,6 @@
 "use client";
 
-import { Activity as ActivityIcon, AlertOctagon, Inbox, MailCheck, MailWarning, Sparkles, Wallet } from "lucide-react";
+import { Activity as ActivityIcon, AlertOctagon, Inbox, MailCheck, MailWarning, UserPlus, Wallet } from "lucide-react";
 import Link from "next/link";
 import { Meter } from "@/components/common/meters";
 import { PageHeader } from "@/components/common/page-header";
@@ -50,7 +50,7 @@ export default function OverviewPage() {
             <CardsSkeleton />
           ) : (
             <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-              <StatCard index={0} label="New leads today" value={o.leads_today} hint={`${o.leads_7d} in the last 7 days`} icon={Sparkles} />
+              <StatCard index={0} label="New leads today" value={o.leads_today} hint={`${o.leads_7d} in the last 7 days`} icon={UserPlus} />
               <StatCard
                 index={1}
                 label="Awaiting approval"
@@ -69,7 +69,7 @@ export default function OverviewPage() {
                 index={3}
                 label="Spend today"
                 value={usd(o.budget.spent_today)}
-                hint={o.budget.daily_cap === 0 ? "Testing mode: paid calls blocked ($0 budget)" : o.budget.paused ? "Cap reached — paid agents paused" : `of ${usd(o.budget.daily_cap)} daily cap`}
+                hint={o.budget.daily_cap === 0 ? "Paid calls are switched off" : o.budget.paused ? "Cap reached — paid agents paused" : `of ${usd(o.budget.daily_cap)} daily cap`}
                 icon={Wallet}
                 footer={<Meter value={o.budget.spent_today} max={o.budget.daily_cap} label="Daily budget used" />}
               />
@@ -182,7 +182,7 @@ export default function OverviewPage() {
                     />
                     <div className="col-span-2 rounded-lg border border-dashed p-3 text-xs text-muted-foreground">
                       {o.deliverability.sent_30d === 0
-                        ? "No data yet — metrics appear once emails are sent (in testing mode they land in Mailpit)."
+                        ? "No data yet. Bounce and complaint rates appear once emails are sent."
                         : `${o.deliverability.sent_30d} emails sent in the last 30 days.`}
                     </div>
                   </>
@@ -219,7 +219,7 @@ function DeliverabilityTile({
       <div className="space-y-2 rounded-lg border bg-surface-raised p-4">
         <span className="text-xs font-medium text-muted-foreground">{label}</span>
         <div className="text-sm font-medium text-muted-foreground">No data yet</div>
-        <div className="text-[11px] text-muted-foreground">limit {pct(limit, digits)}</div>
+        <div className="text-xs text-muted-foreground">limit {pct(limit, digits)}</div>
       </div>
     );
   }
@@ -233,7 +233,7 @@ function DeliverabilityTile({
         </StatusPill>
       </div>
       <div className="tabular text-2xl font-semibold">{pct(value, digits)}</div>
-      <div className="flex items-center gap-1 text-[11px] text-muted-foreground">
+      <div className="flex items-center gap-1 text-xs text-muted-foreground">
         {!ok && <AlertOctagon className="size-3 text-destructive" aria-hidden />}
         {detail} · limit {pct(limit, digits)}
       </div>

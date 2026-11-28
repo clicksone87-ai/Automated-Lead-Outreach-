@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import time
-import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any
@@ -12,8 +11,7 @@ from typing import Any
 import httpx
 from pydantic import BaseModel
 
-from app.adapters.email import OutgoingEmail
-from app.adapters.email_free import LocalVerifier, SmtpEmail
+from app.adapters.email_free import LocalVerifier
 from app.adapters.gmail import GmailEmail
 from app.adapters.llm import LLMRequest
 from app.adapters.registry import Adapters
@@ -110,27 +108,6 @@ async def check_all(  # noqa: PLR0915 - one small closure per provider
             res = await adapters.pagespeed.run("https://example.com", "mobile", session=s)
         return "lab scores " + ", ".join(f"{k}={v:g}" for k, v in sorted(res.scores.items()))
 
-    async def smtp() -> str:
-        # Always the Mailpit sandbox, even when outreach goes through Gmail.
-        sandbox = SmtpEmail(settings.smtp_host, settings.smtp_port, domain=settings.sender_domain,
-                            mailpit_api_url=settings.mailpit_api_url)  # fmt: skip
-        mid = await sandbox.send(
-            OutgoingEmail(
-                from_address=settings.from_address,
-                to="provider-check@test-agency.local",
-                subject="Provider check (Mailpit sandbox)",
-                html="<p>Provider check: SMTP → Mailpit works. Nothing is really sent.</p>",
-                text="Provider check: SMTP -> Mailpit works. Nothing is really sent.",
-                idempotency_key=f"provider-check-{uuid.uuid4()}",
-            )
-        )
-        ev = await sandbox.status(mid)
-        return f"sent to Mailpit, status={ev.status}"
-
-    async def mailpit() -> str:
-        items = await adapters.mailbox.fetch_unseen("INBOX", limit=5)
-        return f"inbox reachable ({len(items)} unread replies)"
-
     async def verification() -> str:
         async with session_scope() as s:
             r = await adapters.verification.verify(
@@ -222,8 +199,6 @@ async def check_all(  # noqa: PLR0915 - one small closure per provider
         ("apify", apify),
         ("companies_house", companies_house),
         ("pagespeed", pagespeed),
-        ("smtp", smtp),
-        ("mailpit", mailpit),
         ("verification", verification),
         ("web", web),
         *extra,

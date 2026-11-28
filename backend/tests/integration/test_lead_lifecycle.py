@@ -1,0 +1,246 @@
+"""Owner decisions 2026-11-28: a lead with a known need but no contact still gets its drafts and
+waits in Manual outreach for a person to find a contact; deleted leads go to a 15-day trash
+(restorable); sent leads leave the Leads list for Completed, with what was sent and when."""
+
+from __future__ import annotations
+
+import uuid
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import Any
+
+import httpx
+import pytest
+from sqlalchemy import select
+
+from app.adapters.fetcher import SafeFetcher
+from app.adapters.registry import build_adapters
+from app.agents.contact_enrichment.agent import ContactEnrichmentAgent
+from app.config import Settings
+from app.db.models import (
+    ApprovalStatus,
+    Business,
+    Contact,
+    Lead,
+    LeadStatus,
+    ManualOutreach,
+    ManualOutreachStatus,
+    Message,
+    Proposal,
+)
+from app.db.session import session_scope
+from app.orchestrator import runs
+from app.orchestrator.agents import AgentContext
+from app.services import trash
+
+pytestmark = [pytest.mark.db, pytest.mark.usefixtures("db")]
+
+
+async def _lead(*, services: list[str], status: str = LeadStatus.QUALIFIED) -> uuid.UUID:
+    async with session_scope() as s:
+        biz = Business(name="Leeds Joinery", normalized_name=uuid.uuid4().hex, country="GB")
+        s.add(biz)
+        await s.flush()
+        lead = Lead(business_id=biz.id, source="web_directory", source_url="https://forum.test/t/7",
+                    source_item_id=uuid.uuid4().hex, trigger_type="no_website",
+                    title="Joinery needs a website", raw_text="We need a website and a logo.",
+                    country="GB", language="en", service_needed=services, status=status,
+                    pipeline_state={})  # fmt: skip
+        s.add(lead)
+        await s.flush()
+        return lead.id
+
+
+async def _enrich(lead_id: uuid.UUID) -> Any:
+    settings = Settings(_env_file=None, demo_mode=False, data_dir=Path("./.test-data"))  # type: ignore[call-arg]
+    adapters = build_adapters(settings)
+    adapters.fetcher = SafeFetcher(
+        "TestBot/1.0",
+        transport=httpx.MockTransport(lambda r: httpx.Response(404)),
+        min_interval_s=0,
+    )
+    async with session_scope() as s:
+        return await runs.execute(
+            AgentContext(s, adapters, settings), ContactEnrichmentAgent(), lead_id
+        )
+
+
+async def test_known_need_without_contact_waits_for_a_person_to_find_one() -> None:
+    lead_id = await _lead(services=["website", "logo"])
+    outcome = await _enrich(lead_id)
+    assert outcome.proceed and outcome.status == LeadStatus.CONTACT_FOUND
+    assert "a person searches" in outcome.reason
+    async with session_scope() as s:
+        lead = await s.get(Lead, lead_id)
+        assert lead is not None and lead.pipeline_state["contact_channel"] == "find_contact"
+        contact = (await s.execute(select(Contact))).scalar_one()
+        assert contact.type == "find_contact" and contact.value == "https://forum.test/t/7"
+
+
+async def test_unknown_need_without_contact_is_still_not_useful() -> None:
+    lead_id = await _lead(services=[])
+    outcome = await _enrich(lead_id)
+    assert outcome.status == LeadStatus.NOT_USEFUL
+
+
+async def _find_item(lead_id: uuid.UUID) -> uuid.UUID:
+    async with session_scope() as s:
+        s.add(Proposal(lead_id=lead_id, version=1, language="en", subject="Ideas for your site",
+                       body_html="<p>Hi</p>", body_text="Hi, we made a few drafts for you.",
+                       approval_status=ApprovalStatus.PENDING,
+                       draft={"track_b": {"channel": "find_contact", "route": "https://forum.test/t/7",
+                                          "comment": "c", "dm": "Hi! We made drafts.", "contact_form": "f"}}))  # fmt: skip
+        item = ManualOutreach(lead_id=lead_id, channel="find_contact",
+                              post_link="https://forum.test/t/7", drafts={"dm": "Hi! We made drafts."})  # fmt: skip
+        s.add(item)
+        await s.flush()
+        return item.id
+
+
+async def test_found_email_gets_a_gmail_link_and_sending_completes_the_lead() -> None:
+    from app.main import create_app  # noqa: PLC0415
+
+    lead_id = await _lead(services=["website"], status=LeadStatus.AWAITING_APPROVAL)
+    item_id = await _find_item(lead_id)
+    transport = httpx.ASGITransport(app=create_app())
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        [item] = (await client.get("/api/manual-outreach")).json()
+        assert item["step"] == "find_contact" and item["gmail_compose_url"] is None
+        bad = await client.post(
+            f"/api/manual-outreach/{item_id}/contact-found", json={"value": "nope"}
+        )
+        assert bad.status_code == 409
+        found = (await client.post(f"/api/manual-outreach/{item_id}/contact-found",
+                                   json={"value": "hello@leedsjoinery.co.uk"})).json()  # fmt: skip
+        assert found["found_contact"] == "hello@leedsjoinery.co.uk"
+        assert found["step"] == "prepare_assets"
+        sent = await client.post(
+            f"/api/manual-outreach/{item_id}/mark-sent", json={"done_by": "owner"}
+        )
+        assert sent.status_code == 200
+        # Completed leads leave the Leads list and show what was sent, when and to whom.
+        assert str(lead_id) not in {
+            r["id"] for r in (await client.get("/api/leads")).json()["items"]
+        }
+        done = (await client.get("/api/completed")).json()
+        [row] = done["items"]
+        assert row["id"] == str(lead_id) and row["status"] == LeadStatus.SENT
+        [history] = row["sent"]
+        assert history["kind"] == "manual" and history["to"] == "hello@leedsjoinery.co.uk"
+        assert history["text"] == "Hi! We made drafts." and history["by"] == "owner"
+        assert row["first_sent_at"] == history["sent_at"]
+    async with session_scope() as s:
+        email = (await s.execute(select(Contact).where(Contact.type == "email"))).scalar_one()
+        assert email.value == "hello@leedsjoinery.co.uk" and email.verification_status == "valid"
+
+
+async def test_gmail_sends_are_kept_in_the_completed_history() -> None:
+    lead_id = await _lead(services=["website"], status=LeadStatus.SENT)
+    sent_at = datetime.now(UTC) - timedelta(days=2)
+    async with session_scope() as s:
+        p = Proposal(
+            lead_id=lead_id,
+            version=1,
+            language="en",
+            subject="Your new website",
+            body_html="<p>x</p>",
+            body_text="x",
+            approval_status=ApprovalStatus.APPROVED,
+        )
+        s.add(p)
+        await s.flush()
+        s.add(Message(proposal_id=p.id, to_email="owner@biz.example", idempotency_key="k1",
+                      subject="Your new website", body_text="Hello, here are the drafts.",
+                      sent_at=sent_at, delivery_status="sent"))  # fmt: skip
+    from app.services import completed  # noqa: PLC0415
+
+    async with session_scope() as s:
+        page = await completed.list_completed(s)
+    [row] = page.items
+    [email] = row.sent
+    assert (email.kind, email.channel, email.to, email.subject) == (
+        "email",
+        "gmail",
+        "owner@biz.example",
+        "Your new website",
+    )
+    assert email.text == "Hello, here are the drafts." and email.sent_at == sent_at
+
+
+async def test_trash_restores_until_purged_after_15_days() -> None:
+    lead_id = await _lead(services=["logo"], status=LeadStatus.AWAITING_APPROVAL)
+    item_id = await _find_item(lead_id)
+    async with session_scope() as s:
+        lead = await s.get(Lead, lead_id)
+        assert lead is not None
+        await trash.trash(s, lead, by="owner", reason="no contact found")
+        with pytest.raises(trash.TrashError):
+            await trash.trash(s, lead, by="owner", reason="again")
+    async with session_scope() as s:
+        assert (await s.get(ManualOutreach, item_id)).status == ManualOutreachStatus.SKIPPED  # type: ignore[union-attr]
+        lead = await s.get(Lead, lead_id)
+        assert lead is not None
+        await trash.restore(s, lead, by="owner")
+        assert lead.status == LeadStatus.AWAITING_APPROVAL and lead.trashed_at is None
+        assert (await s.get(ManualOutreach, item_id)).status == ManualOutreachStatus.PENDING  # type: ignore[union-attr]
+        await trash.trash(s, lead, by="owner", reason="no contact found")
+        lead.trashed_at = datetime.now(UTC) - timedelta(days=14)
+    async with session_scope() as s:
+        assert await trash.purge(s) == 0  # 14 days: still restorable
+        lead = await s.get(Lead, lead_id)
+        assert lead is not None
+        lead.trashed_at = datetime.now(UTC) - timedelta(days=15, minutes=1)
+    async with session_scope() as s:
+        assert await trash.purge(s) == 1
+    async with session_scope() as s:
+        assert await s.get(Lead, lead_id) is None
+        assert await s.get(ManualOutreach, item_id) is None  # deleted with the lead
+
+
+async def test_trash_and_restore_through_the_api() -> None:
+    from app.main import create_app  # noqa: PLC0415
+
+    lead_id = await _lead(services=["website"])
+    transport = httpx.ASGITransport(app=create_app())
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        r = await client.post(f"/api/leads/{lead_id}/trash", json={"reason": "duplicate business"})
+        assert r.status_code == 200 and r.json()["status"] == LeadStatus.TRASHED
+        assert (await client.post(f"/api/leads/{lead_id}/trash", json={})).status_code == 409
+        [row] = (await client.get("/api/trash")).json()["items"]
+        assert row["reason"] == "deleted by dashboard: duplicate business"
+        back = await client.post(f"/api/trash/{lead_id}/restore", json={})
+        assert back.status_code == 200 and back.json()["status"] == LeadStatus.QUALIFIED
+        assert (await client.post(f"/api/trash/{lead_id}/restore", json={})).status_code == 409
+        assert (await client.post(f"/api/trash/{uuid.uuid4()}/restore", json={})).status_code == 404
+
+
+async def test_reopen_no_contact_reruns_only_leads_with_a_known_need() -> None:
+    from app.db.models import AgentRun, RunStatus  # noqa: PLC0415
+    from app.services.not_useful import NotUsefulReason, mark  # noqa: PLC0415
+    from app.services.reopen_no_contact import reopen_no_contact  # noqa: PLC0415
+
+    known = await _lead(services=["logo"])
+    unknown = await _lead(services=[])
+    async with session_scope() as s:
+        for lead_id in (known, unknown):
+            lead = await s.get(Lead, lead_id)
+            assert lead is not None
+            mark(lead, NotUsefulReason.NO_CONTACT, "no route found")
+            s.add(AgentRun(agent="contact_enrichment", lead_id=lead_id, status=RunStatus.SUCCEEDED,
+                           attempts=1, output={"proceed": False}))  # fmt: skip
+    async with session_scope() as s:
+        assert await reopen_no_contact(s, dry_run=True) == [known]
+    async with session_scope() as s:
+        assert await reopen_no_contact(s) == [known]
+    async with session_scope() as s:
+        lead = await s.get(Lead, known)
+        assert (
+            lead is not None
+            and lead.status == LeadStatus.QUALIFIED
+            and lead.not_useful_reason is None
+        )
+        run = (await s.execute(select(AgentRun).where(AgentRun.lead_id == known))).scalar_one()
+        assert run.status == RunStatus.SKIPPED  # the step runs again instead of "already completed"
+        still = await s.get(Lead, unknown)
+        assert still is not None and still.status == LeadStatus.NOT_USEFUL
+        assert await reopen_no_contact(s) == []  # idempotent

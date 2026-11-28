@@ -1,5 +1,5 @@
-"""Mailbox adapter (IMAP over TLS). Used for job-board/classified alert emails now and for
-reply ingestion in the outreach phase. Mail content is untrusted data."""
+"""Mailbox adapter (IMAP over TLS): replies are read from the owner's Gmail inbox. Mail content
+is untrusted data."""
 
 from __future__ import annotations
 
@@ -138,9 +138,7 @@ class DisabledMailbox:
     is_mock: ClassVar[bool] = False
 
     async def fetch_unseen(self, folder: str, limit: int = 50) -> list[MailItem]:
-        raise AdapterUnavailableError(
-            "Reply mailbox (IMAP)", ("REPLY_IMAP_HOST", "REPLY_IMAP_USER", "REPLY_IMAP_PASSWORD")
-        )
+        raise AdapterUnavailableError("Reply inbox (Gmail IMAP)", ("GMAIL_APP_PASSWORD",))
 
     async def mark_seen(self, folder: str, uids: list[str]) -> None:
-        raise AdapterUnavailableError("Reply mailbox (IMAP)")
+        raise AdapterUnavailableError("Reply inbox (Gmail IMAP)", ("GMAIL_APP_PASSWORD",))

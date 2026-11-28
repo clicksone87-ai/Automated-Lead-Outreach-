@@ -33,9 +33,18 @@ def stop(
     return AgentOutcome(False, LeadStatus.NOT_USEFUL, lead.status_reason or "", dict(output or {}))
 
 
+#: Outreach is done for these leads: they leave the Leads list for the Completed page.
+COMPLETED = (LeadStatus.SENT, LeadStatus.REPLIED, LeadStatus.WON, LeadStatus.LOST)
+
+
 def working() -> ColumnElement[bool]:
-    """Filter for every working view and count: not-useful leads never appear there."""
-    return Lead.status != LeadStatus.NOT_USEFUL
+    """Filter for every working view and count: not-useful and trashed leads never appear."""
+    return Lead.status.not_in([LeadStatus.NOT_USEFUL, LeadStatus.TRASHED])
+
+
+def open_leads() -> ColumnElement[bool]:
+    """The Leads list: working leads whose outreach is not done yet."""
+    return and_(working(), Lead.status.not_in([str(s) for s in COMPLETED]))
 
 
 # ── the tab ─────────────────────────────────────────────────────────────────

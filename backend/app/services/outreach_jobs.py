@@ -37,7 +37,7 @@ from app.services.sending import deliver, next_send_time
 
 logger = logging.getLogger(__name__)
 #: Policy checks that mean "not yet" for a scheduled email rather than "never".
-_WAIT_CHECKS = frozenset({"send_limits", "sender_identity", "postal_address"})
+_WAIT_CHECKS = frozenset({"send_limits", "sender_identity"})
 
 
 class ReplyClassification(BaseModel):
@@ -144,10 +144,9 @@ async def send_due(session: AsyncSession, settings: Settings, adapters: Adapters
     for msg, proposal, lead in due:
         verdict = await PolicyEngine(session, settings=settings).evaluate_outreach(
             lead, email=msg.to_email, recipient_type=lead.recipient_type or "unknown",
-            sandbox=bool(getattr(adapters.email, "is_sandbox", False)),
         )  # fmt: skip
         if not verdict.allowed:
-            # Waiting (send limit, sender details or postal address not set yet) keeps it
+            # Waiting (send limit, sender details not set yet) keeps it
             # scheduled; any other policy failure cancels it.
             if verdict.failures[0].check not in _WAIT_CHECKS:
                 msg.delivery_status, msg.error = (
@@ -222,13 +221,14 @@ async def _lead_for_message(session: AsyncSession, m: Message) -> Lead | None:
 
 
 async def ingest_replies(session: AsyncSession, settings: Settings, adapters: Adapters) -> int:
-    items = await adapters.mailbox.fetch_unseen("INBOX", limit=50)
-    handled: list[str] = []
+    """Store and act on replies to our outreach emails. The inbox is the owner's own Gmail:
+    any other email is left untouched (not read, not stored, not marked as read), and replies
+    stay unread so the owner still sees them in Gmail."""
+    items = await adapters.mailbox.fetch_unseen("INBOX", limit=200)
     count = 0
     for item in items:
         external = item.message_id or f"uid:{item.uid}"
         if (await session.execute(select(Reply.id).where(Reply.external_id == external))).first():
-            handled.append(item.uid)
             continue
         msg = None
         if item.in_reply_to:
@@ -253,7 +253,9 @@ async def ingest_replies(session: AsyncSession, settings: Settings, adapters: Ad
                 .scalars()
                 .first()
             )
-        lead = await _lead_for_message(session, msg) if msg else None
+        if msg is None:
+            continue  # not a reply to an email we drafted or sent
+        lead = await _lead_for_message(session, msg)
         if (
             item.subject.lower().strip() == "unsubscribe"
             or item.text.strip().lower()[:11] == "unsubscribe"
@@ -279,7 +281,7 @@ async def ingest_replies(session: AsyncSession, settings: Settings, adapters: Ad
             except LLMOutputError:
                 cls = ReplyClassification(classification="other", reason="could not classify")
         reply = Reply(
-            message_id=msg.id if msg else None, external_id=external, from_email=item.from_email,
+            message_id=msg.id, external_id=external, from_email=item.from_email,
             subject=item.subject, received_at=item.received_at, raw=item.raw.decode("utf-8", errors="replace")[:100_000],
             classification=cls.classification, classification_reason=cls.reason,
             lead_id=lead.id if lead else None, body_text=item.text[:20_000],
@@ -287,11 +289,8 @@ async def ingest_replies(session: AsyncSession, settings: Settings, adapters: Ad
         session.add(reply)
         if lead is not None:
             await _act_on_reply(session, lead, reply, item.from_email)
-        handled.append(item.uid)
         count += 1
     await session.flush()
-    if handled:
-        await adapters.mailbox.mark_seen("INBOX", handled)
     return count
 
 
@@ -365,7 +364,6 @@ async def follow_ups(session: AsyncSession, settings: Settings, adapters: Adapte
             continue
         verdict = await PolicyEngine(session, settings=settings).evaluate_outreach(
             lead, email=proposal.to_email, recipient_type=lead.recipient_type or "unknown",
-            sandbox=bool(getattr(adapters.email, "is_sandbox", False)),
         )  # fmt: skip
         failures = [
             f for f in verdict.failures if f.check != "duplicate_cooldown"
@@ -389,8 +387,7 @@ async def follow_ups(session: AsyncSession, settings: Settings, adapters: Adapte
             "unsubscribeUrl": unsubscribe_link(settings, make_token(settings, lead.business_id, proposal.to_email)),
         })  # fmt: skip
         when = next_send_time(now, lead.timezone, lead.country, rs.sending_window)
-        sandbox = bool(getattr(adapters.email, "is_sandbox", False))
-        if when > now and (not sandbox or rs.sandbox_respect_send_window):
+        if when > now and not getattr(adapters.email, "hands_off", False):
             from app.services.sending import schedule  # noqa: PLC0415
 
             m = await schedule(

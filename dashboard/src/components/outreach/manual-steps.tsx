@@ -1,10 +1,11 @@
 "use client";
 
-import { Check, CircleDashed, Loader2, PackageCheck, Send, ThumbsDown, ThumbsUp, TriangleAlert, X } from "lucide-react";
+import { Check, CircleDashed, ExternalLink, Loader2, PackageCheck, Search, Send, ThumbsDown, ThumbsUp, Trash2, TriangleAlert, X } from "lucide-react";
 import { useState } from "react";
 import { StatusPill } from "@/components/common/status-pill";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { API_URL } from "@/lib/api";
 import { cn } from "@/lib/utils";
@@ -29,14 +30,16 @@ const STATE_ICON = {
 } as const;
 
 /** The order a person works an item in; the current one is highlighted. */
-const TRACK: { key: string; label: string }[] = [
-  { key: "confirm", label: "Confirm contact" },
-  { key: "assets", label: "Prepare assets" },
-  { key: "send", label: "Send and mark as sent" },
-];
+function track(item: ManualOutreachItem): { key: string; label: string }[] {
+  return [
+    { key: "confirm", label: item.channel === "find_contact" ? "Find a contact" : "Confirm contact" },
+    { key: "assets", label: "Prepare assets" },
+    { key: "send", label: "Send and mark as sent" },
+  ];
+}
 
 function trackIndex(step: ManualOutreachItem["step"]): number {
-  if (step === "confirm_contact") return 0;
+  if (step === "confirm_contact" || step === "find_contact") return 0;
   if (step === "prepare_assets" || step === "preparing_assets" || step === "assets_failed") return 1;
   return 2;
 }
@@ -82,15 +85,60 @@ export function AssetChooser({ suggested, disabled, onPrepare }: {
   );
 }
 
+/** No contact was found automatically: the person searches, then records what they found. */
+export function FindContact({ pending, onFound, onNotFound }: {
+  pending?: boolean;
+  onFound: (value: string) => void;
+  onNotFound: () => void;
+}) {
+  const [value, setValue] = useState("");
+  const trimmed = value.trim();
+  const valid = /^[^\s@/]+@[^\s@/]+\.[^\s@/]+$/.test(trimmed) || /^https?:\/\/\S+$/i.test(trimmed);
+  return (
+    <form
+      className="grid gap-2"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (valid) onFound(trimmed);
+      }}
+    >
+      <Label htmlFor="found-contact" className="text-sm text-muted-foreground">
+        Search for their email, website contact page or social profile, then paste it here.
+      </Label>
+      <div className="flex flex-wrap gap-2">
+        <Input
+          id="found-contact"
+          value={value}
+          onChange={(e) => setValue(e.target.value)}
+          placeholder="name@business.com or https://…"
+          className="h-9 min-w-[240px] flex-1"
+          aria-invalid={trimmed.length > 0 && !valid}
+        />
+        <Button type="submit" size="sm" className="h-9" disabled={pending || !valid}>
+          <Search className="size-4" aria-hidden /> Save contact
+        </Button>
+        <Button type="button" variant="ghost" size="sm" className="h-9 text-muted-foreground hover:text-destructive" disabled={pending} onClick={onNotFound}>
+          <Trash2 className="size-4" aria-hidden /> Not found: move to trash
+        </Button>
+      </div>
+      {trimmed.length > 0 && !valid && (
+        <p className="text-xs text-destructive">Enter an email address or a link that starts with https://</p>
+      )}
+    </form>
+  );
+}
+
 /** The person's steps on one manual outreach item. Callbacks keep it free of data fetching. */
-export function ManualSteps({ item, pending, onConfirm, onContactFailed, onPrepare, onMarkSent }: {
+export function ManualSteps({ item, pending, onConfirm, onContactFailed, onContactFound, onPrepare, onMarkSent }: {
   item: ManualOutreachItem;
   pending?: boolean;
   onConfirm: () => void;
   onContactFailed: () => void;
+  onContactFound: (value: string) => void;
   onPrepare: (kinds: AssetKind[]) => void;
   onMarkSent: () => void;
 }) {
+  const TRACK = track(item);
   const current = trackIndex(item.step);
   const progress = item.assets_progress;
   return (
@@ -110,11 +158,29 @@ export function ManualSteps({ item, pending, onConfirm, onContactFailed, onPrepa
         ))}
       </ol>
 
+      {item.step === "find_contact" && (
+        <FindContact pending={pending} onFound={onContactFound} onNotFound={onContactFailed} />
+      )}
+
+      {item.found_contact && (
+        <div className="mb-3 flex flex-wrap items-center gap-2 text-sm">
+          <span className="text-muted-foreground">Contact found:</span>
+          <span className="font-medium">{item.found_contact}</span>
+          {item.gmail_compose_url && (
+            <Button asChild variant="outline" size="sm">
+              <a href={item.gmail_compose_url} target="_blank" rel="noopener noreferrer">
+                <ExternalLink className="size-4" aria-hidden /> Open the email in Gmail
+              </a>
+            </Button>
+          )}
+        </div>
+      )}
+
       {item.step === "confirm_contact" && (
         <div className="flex flex-wrap items-center gap-2">
           <p className="mr-auto text-sm text-muted-foreground">Open the post or profile and check you can reach them there.</p>
-          <Button variant="outline" size="sm" disabled={pending} onClick={onContactFailed}>
-            <ThumbsDown className="size-3.5" /> Contact does not work
+          <Button variant="ghost" size="sm" disabled={pending} onClick={onContactFailed}>
+            <ThumbsDown className="size-3.5" /> Does not work: move to trash
           </Button>
           <Button size="sm" disabled={pending} onClick={onConfirm}>
             <ThumbsUp className="size-3.5" /> This contact works
@@ -156,7 +222,7 @@ export function ManualSteps({ item, pending, onConfirm, onContactFailed, onPrepa
         </ul>
       )}
 
-      {item.step !== "confirm_contact" && item.step !== "sent" && item.status === "pending" && (
+      {item.step !== "confirm_contact" && item.step !== "find_contact" && item.step !== "sent" && item.status === "pending" && (
         <div className="flex justify-end">
           <Button size="sm" disabled={pending} onClick={onMarkSent}>
             <Send className="size-3.5" /> Mark as sent

@@ -6,7 +6,6 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { PageHeader } from "@/components/common/page-header";
 import { Panel, PanelHeader } from "@/components/common/panel";
 import { CardsSkeleton, EmptyState, ErrorState } from "@/components/common/states";
-import { StatusPill } from "@/components/common/status-pill";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { fileUrl } from "@/lib/api";
@@ -92,7 +91,7 @@ export default function ApprovalsPage() {
       <PageHeader
         title="Approval queue"
         description="Stage 1: every email waits for you. Check the claims against their evidence, edit the wording if you like, then approve or reject. Keys: j/k next/previous · a approve · e edit · r reject."
-        actions={data && <StatusPill tone={items.length ? "warning" : "success"}>{items.length} waiting</StatusPill>}
+        actions={data && <p className="tabular text-sm text-muted-foreground">{items.length} waiting</p>}
       />
       {isError ? (
         <ErrorState error={error} onRetry={() => refetch()} />
@@ -182,7 +181,7 @@ export default function ApprovalsPage() {
                       </Button>
                     </div>
                   )}
-                  <p className="text-xs text-muted-foreground">Approving runs every policy check again before sending. In testing mode the email lands in Mailpit — nothing is really sent.</p>
+                  <p className="text-xs text-muted-foreground">Approving runs every check again, then puts the email in your Gmail Drafts. Nothing is sent until you press Send in Gmail.</p>
                 </div>
               </Panel>
             </div>

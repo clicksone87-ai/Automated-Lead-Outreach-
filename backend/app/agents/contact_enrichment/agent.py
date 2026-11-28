@@ -198,6 +198,28 @@ class ContactEnrichmentAgent:
                 "message on that channel",
                 output,
             )
+        if lead.service_needed:
+            # The need is known, so the drafts are still made (owner decision 2026-11-28); a
+            # person searches for a way to reach them in Manual outreach, or deletes the lead.
+            search = await self._upsert(
+                s,
+                business.id,
+                kind=ContactType.FIND_CONTACT,
+                value=business.domain or lead.source_url,
+                source_url=lead.source_url,
+                status=VerificationStatus.NOT_APPLICABLE,
+            )
+            lead.pipeline_state = {
+                **lead.pipeline_state,
+                "contact_id": str(search.id),
+                "contact_channel": str(ContactType.FIND_CONTACT),
+            }
+            return AgentOutcome(
+                True,
+                LeadStatus.CONTACT_FOUND,
+                "no contact found yet: drafts are made and a person searches for one",
+                output,
+            )
         return stop(
             lead,
             NotUsefulReason.NO_CONTACT,

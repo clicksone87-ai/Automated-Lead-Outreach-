@@ -11,17 +11,13 @@ import json
 import logging
 import uuid
 from dataclasses import dataclass, field
-from typing import Any, ClassVar, Literal, Protocol, TypeVar, cast
+from typing import Any, ClassVar, Literal, Protocol, TypeVar
 
-from openai import AsyncOpenAI
-from openai.types.chat import ChatCompletion
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.adapters.base import AdapterUnavailableError, SupportsMock
-from app.orchestrator import budget
+from app.adapters.base import SupportsMock
 from app.policy.untrusted import wrap
-from app.services import runtime_settings
 from app.services.runtime_settings import ModelPrice
 
 logger = logging.getLogger(__name__)
@@ -99,75 +95,6 @@ def estimate_cost(
     )
     in_tokens = chars / 3.5 + n_images * 1100
     return (in_tokens * price.input_per_mtok + max_out * price.output_per_mtok) / 1_000_000
-
-
-class OpenAILLM:
-    name: ClassVar[str] = "openai"
-    is_mock: ClassVar[bool] = False
-
-    def __init__(self, api_key: str, text_model: str, vision_model: str) -> None:
-        self._client = AsyncOpenAI(api_key=api_key, max_retries=2, timeout=90)
-        self._models = {
-            "text": text_model,
-            "vision": vision_model or text_model,
-            "logo": text_model,
-        }
-
-    async def structured(self, session: AsyncSession, request: LLMRequest, schema: type[T]) -> T:
-        model = self._models[request.kind]
-        if not model:
-            raise AdapterUnavailableError(f"openai {request.kind} model", ("OPENAI_*_MODEL",))
-        rs = await runtime_settings.load(session)
-        price = rs.model_prices.get(model, FALLBACK_PRICE)
-        messages = build_messages(request, schema)
-        estimate = estimate_cost(messages, price, request.max_output_tokens, len(request.images))
-        reserved = await budget.charge(
-            session,
-            provider="openai",
-            agent=request.agent,
-            amount_usd=estimate,
-            lead_id=request.lead_id,
-            description=f"{model} {schema.__name__}",
-        )
-        total_in = total_out = 0
-        last_error: Exception | None = None
-        try:
-            for _attempt in range(2):
-                params: dict[str, Any] = {
-                    "model": model,
-                    "messages": messages,
-                    "response_format": {
-                        "type": "json_schema",
-                        "json_schema": {
-                            "name": schema.__name__[:64],
-                            "schema": schema.model_json_schema(),
-                            "strict": False,
-                        },
-                    },
-                    "max_completion_tokens": request.max_output_tokens,
-                }
-                resp = cast(ChatCompletion, await self._client.chat.completions.create(**params))
-                if resp.usage:
-                    total_in += resp.usage.prompt_tokens
-                    total_out += resp.usage.completion_tokens
-                raw = resp.choices[0].message.content or ""
-                try:
-                    return schema.model_validate_json(raw)
-                except ValidationError as exc:
-                    last_error = exc
-                    messages = [
-                        *messages,
-                        {"role": "assistant", "content": raw},
-                        {
-                            "role": "user",
-                            "content": f"Invalid output: {exc.errors()[:5]}. "
-                            "Return corrected JSON only.",
-                        },
-                    ]
-            raise LLMOutputError(f"invalid structured output for {schema.__name__}: {last_error}")
-        finally:
-            actual = (total_in * price.input_per_mtok + total_out * price.output_per_mtok) / 1e6
-            await budget.settle(session, reserved, actual)
 
 
 class MockLLM:

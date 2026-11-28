@@ -610,6 +610,7 @@ async def request_assets(
         LeadStatus.SENT,
         LeadStatus.REPLIED,
         LeadStatus.NOT_USEFUL,
+        LeadStatus.TRASHED,
     ):
         raise AssetsRequestError(f"lead is {lead.status}")
     if heavy_in_progress((lead.lane_timings or {}).get("heavy") or {}):
@@ -765,17 +766,13 @@ async def due_for_drafts(
     return due[:limit]
 
 
-async def held_for_sender(
-    session: AsyncSession, *, postal_set: bool = False, limit: int = 50
-) -> list[uuid.UUID]:
-    """Approved leads whose Gmail draft waits for a real sender identity, plus (when a postal
-    address is now set) those held because their country's rules need one."""
-    from app.config import POSTAL_HOLD, SENDER_HOLD  # noqa: PLC0415
+async def held_for_sender(session: AsyncSession, *, limit: int = 50) -> list[uuid.UUID]:
+    """Approved leads whose Gmail draft waits for a real sender identity."""
+    from app.config import SENDER_HOLD  # noqa: PLC0415
 
-    reasons = [SENDER_HOLD, POSTAL_HOLD] if postal_set else [SENDER_HOLD]
     rows = await session.execute(
         select(Lead.id)
-        .where(Lead.status == LeadStatus.APPROVED, Lead.status_reason.in_(reasons))
+        .where(Lead.status == LeadStatus.APPROVED, Lead.status_reason == SENDER_HOLD)
         .order_by(Lead.updated_at)
         .limit(limit)
     )

@@ -56,7 +56,9 @@ async def execute(  # noqa: PLR0915 - linear bookkeeping of one run
                 elif can_res:
                     return AgentOutcome(proceed=True, reason="resumed", output=done.output)
                 else:
-                    return AgentOutcome(proceed=proceed, reason="already completed", output=done.output)
+                    return AgentOutcome(
+                        proceed=proceed, reason="already completed", output=done.output
+                    )
             elif not proceed or done.output.get("proceed") is False:
                 return AgentOutcome(proceed=proceed, reason="already completed", output=done.output)
             else:

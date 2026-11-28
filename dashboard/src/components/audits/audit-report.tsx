@@ -1,7 +1,7 @@
 "use client";
 
 import { AnimatePresence, motion } from "framer-motion";
-import { ChevronDown, Download, ExternalLink, FileText, Monitor, Smartphone } from "lucide-react";
+import { Check, ChevronDown, Download, ExternalLink, FileText, Monitor, Smartphone } from "lucide-react";
 import { useState } from "react";
 import { Gauge } from "@/components/common/meters";
 import { Panel, PanelHeader } from "@/components/common/panel";
@@ -39,15 +39,15 @@ type Finding = {
 
 function EvidenceLink({ audit, id }: { audit: AuditDetail; id: string }) {
   const ref = audit.evidence[id];
-  if (!ref) return <span className="text-[11px] text-destructive">evidence missing</span>;
+  if (!ref) return <span className="text-xs text-destructive">evidence missing</span>;
   const href = ref.file_path ? fileUrl(ref.file_path) : ref.url;
   const label = ref.kind === "screenshot" ? "Screenshot" : ref.kind === "metric" ? "Measurement" : "Page capture";
   return href && /^https?:\/\//.test(href) ? (
-    <a href={href} target="_blank" rel="noopener noreferrer nofollow" className="inline-flex items-center gap-1 text-[11px] font-medium text-primary hover:underline">
+    <a href={href} target="_blank" rel="noopener noreferrer nofollow" className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline">
       <FileText className="size-3" aria-hidden /> {label}
     </a>
   ) : (
-    <span className="inline-flex items-center gap-1 text-[11px] text-muted-foreground">
+    <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
       <FileText className="size-3" aria-hidden /> {label}
     </span>
   );
@@ -86,7 +86,7 @@ function SeverityGroup({ audit, severity, findings }: { audit: AuditDetail; seve
                   <p className="text-xs text-muted-foreground">{f.detail}</p>
                 </div>
                 <div className="flex shrink-0 items-center gap-3">
-                  <span className="rounded-md bg-muted px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground">
+                  <span className="rounded-md bg-muted px-1.5 py-0.5 text-xs font-medium text-muted-foreground">
                     {f.category === "seo" ? "SEO" : titleCase(f.category)}
                   </span>
                   <EvidenceLink audit={audit} id={f.evidence_id} />
@@ -211,7 +211,7 @@ export function AuditReport({ audit }: { audit: AuditDetail }) {
                     <tr key={String(c.domain)} className="border-b last:border-0">
                       <td className="truncate px-4 py-2 font-medium">{String(c.domain)}</td>
                       {(["https", "mobile_ready", "has_cta", "has_structured_data"] as const).map((k) => (
-                        <td key={k} className="px-2 py-2 text-center">{c[k] ? "✓" : "—"}</td>
+                        <td key={k} className="px-2 py-2 text-center">{c[k] ? <Check className="mx-auto size-4 text-success" aria-label="yes" /> : <span aria-label="no" className="text-muted-foreground">—</span>}</td>
                       ))}
                     </tr>
                   ))}

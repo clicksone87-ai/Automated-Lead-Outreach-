@@ -16,7 +16,6 @@ export function AutonomyControls() {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-sm font-medium">
           Conditions for stage {data.next_stage ?? data.stage}
-          {data.sandbox_only && <span className="ml-2 text-xs font-normal text-muted-foreground">(sandbox sends to Mailpit don&apos;t count)</span>}
         </p>
         <div className="flex gap-2">
           {data.stage > 1 && (

@@ -68,7 +68,7 @@ function NumberField({ label, hint, value, onChange, min = 0, max, step = 1, pre
         {prefix && <span className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-xs text-muted-foreground">{prefix}</span>}
         <Input id={id} type="number" value={Number.isFinite(value) ? value : ""} min={min} max={max} step={step} onChange={(e) => onChange(Number(e.target.value))} className={cn("h-9", prefix && "pl-6")} />
       </div>
-      {hint && <p className="text-[11px] text-muted-foreground">{hint}</p>}
+      {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
     </div>
   );
 }
@@ -133,7 +133,7 @@ function SettingsView({ data }: { data: SettingsOut }) {
               { n: 2, title: "Sends within low daily limits", cond: "Bounce < 3%, complaints < 0.1%, two clean weeks" },
               { n: 3, title: "Full autonomy", cond: "Stage 2 stable and budget caps working" },
             ].map((s) => (
-              <div key={s.n} className={cn("rounded-xl border p-4", rt.autonomy_stage === s.n ? "border-primary/40 bg-primary-soft/40 shadow-glow" : "bg-surface-raised")}>
+              <div key={s.n} className={cn("rounded-xl border p-4", rt.autonomy_stage === s.n ? "border-primary/50 bg-primary-soft/40" : "bg-surface-raised")}>
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Stage {s.n}</span>
                   {rt.autonomy_stage === s.n ? <StatusPill tone="accent">Current</StatusPill> : rt.autonomy_stage > s.n ? <Check className="size-4 text-success" /> : <Lock className="size-3.5 text-muted-foreground" />}
@@ -270,7 +270,7 @@ function SettingsView({ data }: { data: SettingsOut }) {
                       return (
                         <tr key={code} className="border-t">
                           <td className="px-4 py-2.5 font-medium">
-                            <span className="mr-2 inline-flex w-7 justify-center rounded bg-muted px-1 font-mono text-[11px] text-muted-foreground">{code}</span>
+                            <span className="mr-2 inline-flex w-7 justify-center rounded bg-muted px-1 font-mono text-xs text-muted-foreground">{code}</span>
                             {countryName(code)}
                           </td>
                           <td className="px-4 py-2.5">
@@ -312,9 +312,9 @@ function SettingsView({ data }: { data: SettingsOut }) {
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-2">
                     <span className="text-sm font-medium">{i.label}</span>
-                    {i.paid && <span className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">Paid</span>}
+                    {i.paid && <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Paid</span>}
                   </div>
-                  {i.env_vars.length > 0 && <p className="truncate font-mono text-[11px] text-muted-foreground">{i.env_vars.join(" · ")}</p>}
+                  {i.env_vars.length > 0 && <p className="truncate font-mono text-xs text-muted-foreground">{i.env_vars.join(" · ")}</p>}
                 </div>
                 {i.state === "ready" ? (
                   <StatusPill tone="success">Ready</StatusPill>
@@ -363,12 +363,12 @@ function SettingsView({ data }: { data: SettingsOut }) {
           </div>
         </Section>
 
-        <Section id="sender" title="Sender identity" description="Shown in every email (name, business name, portfolio, unsubscribe; postal address only when set). Set in .env.">
+        <Section id="sender" title="Sender identity" description="Shown at the end of every email: who it is from, your business and your website. Set in .env.">
           <SenderIdentityBanner missing={data.sender_identity_missing} />
           <dl className="grid gap-4 sm:grid-cols-2">
             {Object.entries(data.sender_identity).map(([k, v]) => {
-              // The postal address is optional; only countries listed as requiring it wait for one.
-              const optional = k === "postal_address" || k === "sending_domain";
+              // Only Resend uses a sending domain; Gmail drafts do not need one.
+              const optional = k === "sending_domain";
               return (
                 <div key={k}>
                   <dt className="text-xs text-muted-foreground">{titleCase(k)}</dt>
@@ -398,7 +398,7 @@ function Metric({ label, value, target, ok }: { label: string; value: string; ta
       </div>
       <div className="text-right">
         {ok ? <Check className="ml-auto size-4 text-success" aria-label="met" /> : <X className="ml-auto size-4 text-muted-foreground" aria-label="not met" />}
-        <div className="text-[11px] text-muted-foreground">{target}</div>
+        <div className="text-xs text-muted-foreground">{target}</div>
       </div>
     </div>
   );

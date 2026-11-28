@@ -12,8 +12,6 @@ from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.adapters.base import AdapterUnavailableError
-from app.orchestrator import budget
-from app.services import runtime_settings
 
 LIGHTHOUSE_CATEGORIES = ("performance", "accessibility", "best-practices", "seo")
 
@@ -114,57 +112,6 @@ class GooglePageSpeed:
                 session, key, "pagespeed", result.model_dump(mode="json"), ttl=timedelta(days=7)
             )
         return result
-
-
-class GooglePlaces:
-    name: ClassVar[str] = "places"
-    is_mock: ClassVar[bool] = False
-    ENDPOINT = "https://places.googleapis.com/v1/places:searchText"
-    FIELD_MASK = (
-        "places.id,places.displayName,places.formattedAddress,places.websiteUri,"
-        "places.businessStatus,places.googleMapsUri,places.nationalPhoneNumber,"
-        "places.rating,places.userRatingCount"
-    )
-
-    def __init__(self, api_key: str, client: httpx.AsyncClient | None = None) -> None:
-        self._key = api_key
-        self._client = client or httpx.AsyncClient(timeout=20)
-
-    async def lookup(
-        self, session: AsyncSession, query: str, *, agent: str, region: str | None = None
-    ) -> PlaceResult | None:
-        rs = await runtime_settings.load(session)
-        await budget.charge(
-            session,
-            provider="places",
-            agent=agent,
-            amount_usd=rs.provider_prices.get("places", 0.035),
-            description="place lookup",
-        )
-        payload: dict[str, Any] = {"textQuery": query, "pageSize": 1}
-        if region:
-            payload["regionCode"] = region
-        resp = await self._client.post(
-            self.ENDPOINT,
-            json=payload,
-            headers={"X-Goog-Api-Key": self._key, "X-Goog-FieldMask": self.FIELD_MASK},
-        )
-        resp.raise_for_status()
-        places = resp.json().get("places", [])
-        if not places:
-            return None
-        p = places[0]
-        return PlaceResult(
-            place_id=p["id"],
-            name=p.get("displayName", {}).get("text", ""),
-            address=p.get("formattedAddress"),
-            website=p.get("websiteUri"),
-            phone=p.get("nationalPhoneNumber"),
-            business_status=p.get("businessStatus"),
-            maps_url=p.get("googleMapsUri"),
-            rating=p.get("rating"),
-            rating_count=p.get("userRatingCount"),
-        )
 
 
 class MockPageSpeed:

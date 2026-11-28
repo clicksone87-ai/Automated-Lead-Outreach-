@@ -32,7 +32,7 @@ export function AgentCards({ agents }: { agents: AgentStatus[] }) {
             className={cn(
               "flex flex-col gap-2 rounded-xl border bg-surface-raised p-3.5",
               agent.state === "failed" && "border-destructive/40",
-              agent.state === "running" && "border-primary/40 shadow-glow",
+              agent.state === "running" && "border-primary/50",
             )}
           >
             <div className="flex items-center justify-between gap-2">
@@ -42,7 +42,7 @@ export function AgentCards({ agents }: { agents: AgentStatus[] }) {
                 {state.label}
               </StatusPill>
             </div>
-            <dl className="grid grid-cols-3 gap-2 text-[11px]">
+            <dl className="grid grid-cols-3 gap-2 text-xs">
               <div>
                 <dt className="text-muted-foreground">Last run</dt>
                 <dd className="truncate font-medium">{agoShort(agent.last_run_at)}</dd>
@@ -64,11 +64,11 @@ export function AgentCards({ agents }: { agents: AgentStatus[] }) {
             {agent.last_error && (
               <Tooltip>
                 <TooltipTrigger asChild>
-                  <p className="truncate rounded-md bg-danger-soft px-2 py-1 font-mono text-[11px] text-danger-soft-foreground">
+                  <p className="truncate rounded-md bg-danger-soft px-2 py-1 font-mono text-xs text-danger-soft-foreground">
                     {agent.last_error.split("\n").filter(Boolean).at(-1)}
                   </p>
                 </TooltipTrigger>
-                <TooltipContent className="max-w-md whitespace-pre-wrap font-mono text-[11px]">
+                <TooltipContent className="max-w-md whitespace-pre-wrap font-mono text-xs">
                   {agent.last_error.slice(-800)}
                 </TooltipContent>
               </Tooltip>

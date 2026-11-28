@@ -5,7 +5,11 @@ comments, sends DMs or calls any outbound social/email posting adapter.
 
 Steps on a queue item: a person confirms the contact route works, asks for assets (logo,
 website preview or both; built on the heavy queue, then the message is redrafted with them),
-sends the message on the platform by hand and marks it as sent, which starts the cooldown.
+sends the message on the platform by hand and marks it as sent, which starts the cooldown and
+moves the lead to Completed.
+
+Leads with a known need but no contact route ("find_contact") come here too: a person searches
+for a way to reach them and records it, or moves the lead to the trash.
 """
 
 from __future__ import annotations
@@ -18,21 +22,27 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.adapters.gmail import compose_url
+from app.config import get_settings
 from app.db.models import (
     AgentRun,
     ApprovalStatus,
     Business,
+    Contact,
+    ContactType,
     Lead,
     LeadStatus,
     ManualOutreach,
     ManualOutreachStatus,
     Proposal,
     RunStatus,
+    VerificationStatus,
 )
 from app.orchestrator import lanes
-from app.services import activity, runtime_settings
-from app.services.not_useful import NotUsefulReason, mark
+from app.services import activity, runtime_settings, trash
 from app.services.not_useful_leads import working
+
+FIND_CONTACT = str(ContactType.FIND_CONTACT)
 
 STEP_STATE: dict[str, str] = {
     RunStatus.SUCCEEDED: "done",
@@ -181,6 +191,8 @@ def _next_step(item: ManualOutreach, progress: dict[str, Any] | None) -> str:
         return "sent"
     if item.status != ManualOutreachStatus.PENDING:
         return str(item.status)
+    if item.channel == FIND_CONTACT and item.contact_confirmed_at is None:
+        return "find_contact"
     if progress is not None:
         status = progress["status"]
         if status in ("queued", "running"):
@@ -200,6 +212,9 @@ async def _item_out(
     proposal = await _latest_proposal(session, lead.id)
     progress = await _progress(session, lead, item.assets_requested)
     services = list(lead.service_needed or [])
+    found = item.post_link if item.channel == FIND_CONTACT and item.contact_confirmed_at else None
+    found_email = found if found and "@" in found and "/" not in found else None
+    sender = get_settings().gmail_sender.strip()
     return {
         "id": item.id,
         "lead_id": lead.id,
@@ -224,6 +239,14 @@ async def _item_out(
             for a in (proposal.attachments if proposal else []) or []
             if isinstance(a, dict) and a.get("path")
         ],
+        "found_contact": found,
+        # An email found by a person: Gmail opens with the drafted email; the files below are
+        # attached from their download links.
+        "gmail_compose_url": (
+            compose_url(sender, found_email, proposal.subject, proposal.body_text)
+            if found_email and sender and proposal
+            else None
+        ),
         "sent_at": item.sent_at,
         "sent_by": item.sent_by,
         "done_at": item.done_at,
@@ -309,18 +332,60 @@ async def confirm_contact(
 async def contact_failed(
     session: AsyncSession, item_id: uuid.UUID, by: str
 ) -> dict[str, object] | None:
-    """The route does not reach the lead: the item is skipped and, with no other way to reach
-    them, the lead is not useful."""
+    """No way to reach the lead: it moves to the trash (restorable for 15 days)."""
     loaded = await _load(session, item_id)
     if loaded is None:
         return None
     item, lead, business = loaded
     _require_pending(item)
+    what = (
+        "no contact found" if item.channel == FIND_CONTACT
+        else f"{item.channel} route did not work"
+    )  # fmt: skip
+    await trash.trash(session, lead, by=by, reason=what)
+    return await _item_out(session, item, lead, business)
+
+
+async def contact_found(
+    session: AsyncSession, item_id: uuid.UUID, value: str, by: str
+) -> dict[str, object] | None:
+    """The person found a way to reach a "find contact" lead (an email address or a profile /
+    contact page link): it is stored as the lead's contact and the item moves on."""
+    loaded = await _load(session, item_id)
+    if loaded is None:
+        return None
+    item, lead, business = loaded
+    _require_pending(item)
+    if item.channel != FIND_CONTACT:
+        raise ManualOutreachError("only leads without a contact need one found")
+    found = value.strip()
+    is_email = "@" in found and "/" not in found and " " not in found
+    if not is_email and not found.lower().startswith(("http://", "https://")):
+        raise ManualOutreachError("enter an email address or a link starting with https://")
     now = datetime.now(UTC)
-    item.status, item.done_at, item.done_by = ManualOutreachStatus.SKIPPED, now, by
-    mark(lead, NotUsefulReason.NO_CONTACT, f"{item.channel} route did not work, checked by {by}")
-    await activity.emit(session, "manual_contact_failed",
-                        f"Contact route on {item.channel} did not work ({by})", lead_id=lead.id)  # fmt: skip
+    if business is not None:
+        exists = (
+            await session.execute(
+                select(Contact.id).where(Contact.business_id == business.id, Contact.value == found)
+            )
+        ).first()
+        if exists is None:
+            session.add(
+                Contact(
+                    business_id=business.id,
+                    type=ContactType.EMAIL if is_email else ContactType.PLATFORM_REPLY,
+                    value=found,
+                    source_url=f"found by {by}",
+                    # A person checked it by hand; nothing is guessed.
+                    verification_status=VerificationStatus.VALID if is_email
+                    else VerificationStatus.NOT_APPLICABLE,
+                    verified_at=now if is_email else None,
+                )
+            )  # fmt: skip
+    item.post_link = found
+    item.contact_confirmed_at, item.contact_confirmed_by = now, by
+    await activity.emit(session, "manual_contact_found", f"Contact found by {by}: {found}",
+                        lead_id=lead.id)  # fmt: skip
     await session.flush()
     return await _item_out(session, item, lead, business)
 
@@ -335,7 +400,8 @@ async def prepare_assets(
         return None
     item, lead, business = loaded
     _require_pending(item)
-    if item.contact_confirmed_at is None:
+    # Leads still waiting for a contact get their assets too, so they are ready once found.
+    if item.contact_confirmed_at is None and item.channel != FIND_CONTACT:
         raise ManualOutreachError("confirm that the contact works first")
     chosen = [k for k in lanes.ASSET_KINDS if k in set(kinds)]
     if not chosen:
@@ -359,8 +425,8 @@ async def prepare_assets(
 
 
 async def mark_sent(session: AsyncSession, item_id: uuid.UUID, by: str) -> dict[str, object] | None:
-    """The person sent the message on the platform: record it and start the cooldown, as
-    `sending.mark_sent` does for a Gmail send."""
+    """The person sent the message: record it, start the cooldown (as `sending.mark_sent` does
+    for a Gmail send) and move the lead to Completed."""
     loaded = await _load(session, item_id)
     if loaded is None:
         return None
@@ -369,7 +435,8 @@ async def mark_sent(session: AsyncSession, item_id: uuid.UUID, by: str) -> dict[
     now = datetime.now(UTC)
     item.sent_at, item.sent_by = now, by
     item.status, item.done_at, item.done_by = ManualOutreachStatus.DONE, now, by
-    lead.status, lead.status_reason = LeadStatus.SENT, f"sent by hand on {item.channel} ({by})"
+    route = item.post_link if item.channel == FIND_CONTACT else item.channel
+    lead.status, lead.status_reason = LeadStatus.SENT, f"sent by hand via {route} ({by})"
     if business is not None:
         rs = await runtime_settings.load(session)
         business.cooldown_until = now + timedelta(days=rs.cooldown_days)

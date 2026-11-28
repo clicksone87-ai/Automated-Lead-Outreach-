@@ -1,18 +1,18 @@
 "use client";
 
-import { ExternalLink, Gauge } from "lucide-react";
+import { Gauge } from "lucide-react";
 import { Meter } from "@/components/common/meters";
 import { Panel, PanelHeader } from "@/components/common/panel";
 import { Skeleton } from "@/components/ui/skeleton";
-import type { FreeTier } from "@/lib/api";
-import { useFreeTier } from "@/lib/queries";
+import type { Usage } from "@/lib/api";
+import { useUsage } from "@/lib/queries";
 
-type Quota = FreeTier["quotas"][number];
+type Quota = Usage["quotas"][number];
 
 const LABELS: Record<string, string> = {
   gemini: "Gemini requests today",
   serper: "Serper credits used",
-  exa: "Exa free credit used",
+  exa: "Exa credit used",
   apify: "Apify this month",
   pagespeed: "PageSpeed requests today",
   serpapi: "SerpAPI this month",
@@ -46,14 +46,14 @@ function QuotaTile({ q, live }: { q: Quota; live?: string | null }) {
         </span>
       </div>
       <Meter value={q.used} max={q.cap || 1} label={`${LABELS[q.scope] ?? q.scope} used`} />
-      {live && <p className="text-[11px] text-muted-foreground">{live}</p>}
+      {live && <p className="text-xs text-muted-foreground">{live}</p>}
     </div>
   );
 }
 
-/** Free-tier usage vs each provider's own cap, plus live balances read from the providers. */
-export function FreeTierPanel() {
-  const { data, isLoading } = useFreeTier();
+/** Usage against each provider's own limit, plus live balances read from the providers. */
+export function UsagePanel() {
+  const { data, isLoading } = useUsage();
   const main = data?.quotas.filter((q) => !q.scope.includes(":")) ?? [];
   const daily = data?.quotas.filter((q) => q.scope === "serper:daily" || q.scope === "exa:monthly" || q.scope.startsWith("gemini:")) ?? [];
   const shares = data?.quotas.filter((q) => q.scope.startsWith("apify:")) ?? [];
@@ -69,22 +69,9 @@ export function FreeTierPanel() {
   return (
     <Panel className="mb-6">
       <PanelHeader
-        title="Free-tier usage"
-        description="Testing mode runs on free tiers only. Each provider is capped at its own free allowance; paid calls are blocked (budget $0)."
-        action={
-          data?.mailpit_messages != null ? (
-            <a
-              href={data.mailpit_url}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
-            >
-              Mailpit · {data.mailpit_messages} emails <ExternalLink className="size-3" />
-            </a>
-          ) : (
-            <Gauge className="size-4 text-muted-foreground" aria-hidden />
-          )
-        }
+        title="Provider usage"
+        description="How much of each provider's allowance is used. Work pauses on its own when a limit is reached and resumes when it resets."
+        action={<Gauge className="size-4 text-muted-foreground" aria-hidden />}
       />
       <div className="space-y-4 p-5">
         {isLoading || !data ? (

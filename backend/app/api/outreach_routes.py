@@ -87,6 +87,11 @@ class ManualOutreachActionIn(BaseModel):
     done_by: str = Field(default="dashboard", max_length=100)
 
 
+class ContactFoundIn(BaseModel):
+    value: str = Field(min_length=3, max_length=500)
+    done_by: str = Field(default="dashboard", max_length=100)
+
+
 class PrepareAssetsIn(BaseModel):
     logo: bool = False
     website: bool = False
@@ -186,9 +191,22 @@ async def manual_outreach_confirm_contact(
 async def manual_outreach_contact_failed(
     item_id: uuid.UUID, body: ManualOutreachActionIn, session: SessionDep
 ) -> dict[str, Any]:
-    """The route does not reach the lead: skipped, and the lead moves to "Not useful"."""
+    """No way to reach the lead: it moves to the trash (restorable for 15 days)."""
     try:
         result = _found(await manual.contact_failed(session, item_id, body.done_by))
+    except ManualOutreachError as exc:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from exc
+    await session.commit()
+    return result
+
+
+@router.post("/manual-outreach/{item_id}/contact-found")
+async def manual_outreach_contact_found(
+    item_id: uuid.UUID, body: ContactFoundIn, session: SessionDep
+) -> dict[str, Any]:
+    """A person found a way to reach a lead that had none: an email address or a link."""
+    try:
+        result = _found(await manual.contact_found(session, item_id, body.value, body.done_by))
     except ManualOutreachError as exc:
         raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from exc
     await session.commit()
@@ -523,7 +541,7 @@ async def messages(session: SessionDep, limit: int = 100) -> list[dict[str, Any]
     )
     return [{"id": str(m.id), "to_email": m.to_email, "subject": m.subject, "sent_at": m.sent_at.isoformat() if m.sent_at else None,
              "scheduled_for": m.scheduled_for.isoformat() if m.scheduled_for else None, "delivery_status": m.delivery_status,
-             "follow_up_number": m.follow_up_number, "sandbox": m.sandbox} for m in rows]  # fmt: skip
+             "follow_up_number": m.follow_up_number} for m in rows]  # fmt: skip
 
 
 # ── public unsubscribe ──────────────────────────────────────────────────────

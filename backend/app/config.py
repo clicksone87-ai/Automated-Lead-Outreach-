@@ -27,7 +27,8 @@ class AppMode(StrEnum):
 
 
 class AppTier(StrEnum):
-    """`free`: testing mode on free-tier providers only; paid integrations are forced off."""
+    """`free`: providers run on their free plans until those are used up; paid-only
+    integrations stay off. `paid` switches them on."""
 
     FREE = "free"
     PAID = "paid"
@@ -65,9 +66,9 @@ class Settings(BaseSettings):
     demo_mode: bool = False
 
     # Provider selection
-    llm_provider: str = "gemini"  # gemini | openai
-    search_provider: str = "serper"  # serper | exa | brave (fallback chain: serper → exa)
-    email_provider: str = "smtp"  # smtp (Mailpit in testing) | resend
+    llm_provider: str = "gemini"  # Groq answers when Gemini's quota is used up
+    search_provider: str = "serper"  # first in SEARCH_PROVIDER_ORDER's fallback chain
+    email_provider: str = "gmail"  # gmail (drafts in the owner's Gmail) | resend
 
     # Gemini (free tier) — model names from config, never hard-coded in agents
     gemini_api_key: SecretStr | None = None
@@ -95,14 +96,6 @@ class Settings(BaseSettings):
 
     # PageSpeed free quota guard (Google's own limit is far higher)
     pagespeed_daily_cap: int = Field(default=400, ge=0)
-
-    # SMTP (Mailpit in testing: every email lands in Mailpit, nothing is really sent)
-    smtp_host: str = ""
-    smtp_port: int = 1025
-    smtp_user: str = ""
-    smtp_password: SecretStr | None = None
-    smtp_starttls: bool = False
-    mailpit_api_url: str = "http://mailpit:8025"
 
     database_url: str = "postgresql+psycopg://leads:leads@localhost:5432/leads"
     # Host port docker compose publishes Postgres on (read by compose; listed for 1:1 mapping)
@@ -182,12 +175,11 @@ class Settings(BaseSettings):
     ensembledata_api_token: SecretStr | None = None
     scrapecreators_api_key: SecretStr | None = None
     socialcrawl_api_key: SecretStr | None = None
-    hikerapi_base_url: str = "https://api.instagrapi.com"
-    hikerapi_access_key: SecretStr | None = None
     social_provider_daily_cap: int = Field(default=50, ge=0)
 
-    # Outreach email from the owner's Gmail (compose link, IMAP draft, or SMTP send)
-    outreach_email_mode: str = "gmail"  # gmail | provider (EMAIL_PROVIDER: Mailpit/Resend)
+    # Outreach email from the owner's Gmail (compose link, IMAP draft, or SMTP send); replies
+    # are read from the same inbox over IMAP
+    outreach_email_mode: str = "gmail"  # gmail | provider (EMAIL_PROVIDER=resend)
     gmail_sender: str = ""
     gmail_app_password: SecretStr | None = None
     gmail_delivery: str = "draft"  # draft | send
@@ -197,49 +189,24 @@ class Settings(BaseSettings):
     gmail_smtp_port: int = 587
     gmail_smtp_ssl_port: int = 465  # fallback when STARTTLS on 587 fails
     gmail_daily_send_cap: int = Field(default=400, ge=0)
-    gmail_oauth_client_id: str = ""
-    gmail_oauth_client_secret: SecretStr | None = None
-    gmail_oauth_redirect_uri: str = "http://localhost:8000/api/gmail/oauth/callback"
     reply_to_email: str = ""
     zerobounce_monthly_cap: int = Field(default=90, ge=0)
 
-    # OpenAI
-    openai_api_key: SecretStr | None = None
-    openai_text_model: str = ""
-    openai_vision_model: str = ""
-    openai_image_model: str = ""
-
-    # Search / Google
-    brave_search_api_key: SecretStr | None = None
+    # Google PageSpeed Insights
     google_pagespeed_api_key: SecretStr | None = None
-    google_places_api_key: SecretStr | None = None
 
     # Email sending + sender identity
     resend_api_key: SecretStr | None = None
     sending_domain: str = ""
     sender_name: str = ""
     sender_business_name: str = ""
-    sender_postal_address: str = ""
     portfolio_url: str = ""
-
-    # Reply mailbox
-    reply_imap_host: str = ""
-    reply_imap_user: str = ""
-    reply_imap_password: SecretStr | None = None
 
     # Email verification: local (syntax + MX, free) | zerobounce
     email_verification_provider: str = "local"
     email_verification_api_key: SecretStr | None = None
 
-    # Platform sources
-    reddit_client_id: str = ""
-    reddit_client_secret: SecretStr | None = None
-    reddit_user_agent: str = ""
-    x_bearer_token: SecretStr | None = None
-    meta_access_token: SecretStr | None = None
-
     # Registries
-    opencorporates_api_key: SecretStr | None = None
     companies_house_api_key: SecretStr | None = None
 
     # Public URLs
@@ -276,7 +243,10 @@ class Settings(BaseSettings):
 
     @property
     def sender_domain(self) -> str:
-        return self.sending_domain or "test-agency.local"
+        """The sending domain (Resend), else the Gmail address's domain."""
+        gmail_domain = self.gmail_sender.strip().rpartition("@")[2]
+        # a reserved .local name when neither is set: never routable, never a local link
+        return self.sending_domain or gmail_domain or "test-agency.local"
 
     @property
     def gmail_mode(self) -> str:
@@ -299,10 +269,6 @@ class Settings(BaseSettings):
         if self.gmail_mode:
             return self.reply_to_email.strip() or self.gmail_sender.strip()
         return f"replies@{self.sender_domain}"
-
-    @property
-    def alerts_address(self) -> str:
-        return f"alerts@{self.sender_domain}"
 
     @property
     def site_builder_root(self) -> Path:
@@ -348,22 +314,8 @@ class Settings(BaseSettings):
         return public_base(self.public_preview_base_url) is not None
 
 
-# Paid integrations that are forced off while APP_TIER=free (testing mode), keys or not.
-TESTING_OFF: frozenset[str] = frozenset(
-    {
-        "openai",
-        "openai_vision",
-        "openai_image",
-        "brave",
-        "places",
-        "resend",
-        "imap",
-        "reddit",
-        "x",
-        "meta",
-        "opencorporates",
-    }
-)
+# Paid-only integrations: off while APP_TIER=free, keys or not.
+PAID_ONLY: frozenset[str] = frozenset({"resend"})
 
 
 @dataclass(frozen=True, slots=True)
@@ -374,7 +326,7 @@ class IntegrationStatus:
     has_keys: bool
     paid: bool
     signup_url: str
-    #: "ready" | "needs_api_key" | "off_testing_mode" | "off"
+    #: "ready" | "needs_api_key" | "off_paid_plan" | "off"
     state: str = "ready"
     note: str = ""
 
@@ -394,11 +346,6 @@ def _has(value: SecretStr | str | None) -> bool:
 _PLACEHOLDER_HOSTS = ("example.com", "example.org", "example.net")
 #: status_reason of an approved lead held until the sender identity is real
 SENDER_HOLD = "sender identity missing: waiting for real sender details before any Gmail draft"
-#: status_reason of an approved lead whose country's rules need a postal address that is not set
-POSTAL_HOLD = (
-    "postal address missing: this country's rules need one in every email; set "
-    "SENDER_POSTAL_ADDRESS to draft it"
-)
 
 
 def _is_placeholder(name: str, value: str) -> bool:
@@ -414,324 +361,81 @@ def _is_placeholder(name: str, value: str) -> bool:
 
 def sender_placeholders(s: Settings) -> list[str]:
     """Sender fields that are still empty or a "Test …" / example.com placeholder. While any is
-    left, no Gmail draft is created and nothing is sent (owner decision).
-
-    The postal address is optional (owner decision 2026-11-25): empty is fine and the footer
-    leaves it out; only a "Test …" value is reported, since it would be printed. Countries whose
-    rules require an address are held separately (`POSTAL_HOLD`)."""
+    left, no Gmail draft is created and nothing is sent (owner decision). The business works
+    virtually, so no postal address is used (owner decision 2026-11-28)."""
     required = {
         "SENDER_NAME": s.sender_name,
         "SENDER_BUSINESS_NAME": s.sender_business_name,
         "PORTFOLIO_URL": s.portfolio_url,
     }
-    out = [
+    return [
         name
         for name, raw in required.items()
         if not (value := (raw or "").strip()) or _is_placeholder(name, value)
     ]
-    postal = (s.sender_postal_address or "").strip()
-    if postal and _is_placeholder("SENDER_POSTAL_ADDRESS", postal):
-        out.insert(2, "SENDER_POSTAL_ADDRESS")
-    return out
-
-
-def postal_address_set(s: Settings) -> bool:
-    """A real postal address is configured (not empty, not a "Test …" placeholder)."""
-    postal = (s.sender_postal_address or "").strip()
-    return bool(postal) and not _is_placeholder("SENDER_POSTAL_ADDRESS", postal)
 
 
 def integration_status(s: Settings) -> dict[str, IntegrationStatus]:
     """Every external integration with its current state (Sources page, adapter registry)."""
-    llm, search, email = s.llm_provider, s.search_provider, s.email_provider
+    search, email = s.search_provider, s.email_provider
     sender_ok = not sender_placeholders(s)
-    reddit_ok = (
-        _has(s.reddit_client_id) and _has(s.reddit_client_secret) and _has(s.reddit_user_agent)
-    )
-    imap_ok = _has(s.reply_imap_host) and _has(s.reply_imap_user) and _has(s.reply_imap_password)
+    gmail_ok = _has(s.gmail_sender) and _has(s.gmail_app_password)
     # key, label, env vars, keys present, paid, signup url, selected (active) provider
+    keyed: list[tuple[str, str, str, SecretStr | None, str]] = [
+        ("gemini", "Gemini", "GEMINI_API_KEY", s.gemini_api_key,
+         "https://aistudio.google.com/apikey"),
+        ("groq", "Groq (when Gemini's quota is used up)", "GROQ_API_KEY", s.groq_api_key,
+         "https://console.groq.com/keys"),
+        ("serpapi", "SerpAPI search", "SERPAPI_API_KEY", s.serpapi_api_key,
+         "https://serpapi.com/manage-api-key"),
+        ("scrapingdog", "ScrapingDog search", "SCRAPINGDOG_API_KEY", s.scrapingdog_api_key,
+         "https://www.scrapingdog.com"),
+        ("searlo", "Searlo search", "SEARLO_API_KEY", s.searlo_api_key, "https://searlo.tech"),
+        ("tavily", "Tavily search", "TAVILY_API_KEY", s.tavily_api_key, "https://app.tavily.com"),
+        ("ensembledata", "EnsembleData (social posts)", "ENSEMBLEDATA_API_TOKEN",
+         s.ensembledata_api_token, "https://ensembledata.com"),
+        ("scrapecreators", "ScrapeCreators (social posts)", "SCRAPECREATORS_API_KEY",
+         s.scrapecreators_api_key, "https://scrapecreators.com"),
+        ("socialcrawl", "SocialCrawl (social posts)", "SOCIALCRAWL_API_KEY",
+         s.socialcrawl_api_key, "https://socialcrawl.dev"),
+        ("gmail_draft", "Gmail drafts (App Password)", "GMAIL_APP_PASSWORD",
+         s.gmail_app_password, "https://myaccount.google.com/apppasswords"),
+        ("apify", "Apify (Facebook and Instagram posts)", "APIFY_API_TOKEN", s.apify_api_token,
+         "https://console.apify.com/account/integrations"),
+        ("pagespeed", "PageSpeed Insights", "GOOGLE_PAGESPEED_API_KEY",
+         s.google_pagespeed_api_key,
+         "https://developers.google.com/speed/docs/insights/v5/get-started"),
+        ("companies_house", "Companies House", "COMPANIES_HOUSE_API_KEY",
+         s.companies_house_api_key, "https://developer.company-information.service.gov.uk"),
+    ]  # fmt: skip
     specs: list[tuple[str, str, tuple[str, ...], bool, bool, str, bool]] = [
-        (
-            "gemini",
-            "Gemini (free tier)",
-            ("GEMINI_API_KEY",),
-            _has(s.gemini_api_key),
-            False,
-            "https://aistudio.google.com/apikey",
-            llm == "gemini",
-        ),
-        (
-            "openai",
-            "OpenAI",
-            ("OPENAI_API_KEY", "OPENAI_TEXT_MODEL"),
-            _has(s.openai_api_key) and _has(s.openai_text_model),
-            True,
-            "https://platform.openai.com/api-keys",
-            llm == "openai",
-        ),
-        (
-            "openai_vision",
-            "OpenAI vision",
-            ("OPENAI_API_KEY", "OPENAI_VISION_MODEL"),
-            _has(s.openai_api_key) and _has(s.openai_vision_model),
-            True,
-            "https://platform.openai.com/api-keys",
-            llm == "openai",
-        ),
-        (
-            "openai_image",
-            "OpenAI images",
-            ("OPENAI_API_KEY", "OPENAI_IMAGE_MODEL"),
-            _has(s.openai_api_key) and _has(s.openai_image_model),
-            True,
-            "https://platform.openai.com/api-keys",
-            llm == "openai",
-        ),
-        (
-            "serper",
-            "Serper (Google results API)",
-            ("SERPER_API_KEY",),
-            _has(s.serper_api_key),
-            False,
-            "https://serper.dev",
-            search in ("serper", "exa"),
-        ),
-        (
-            "exa",
-            "Exa search (fallback)",
-            ("EXA_API_KEY",),
-            _has(s.exa_api_key),
-            False,
-            "https://exa.ai",
-            search in ("serper", "exa"),
-        ),
-        *[
-            (key, label, (env,), _has(value), False, url, True)
-            for key, label, env, value, url in (
-                (
-                    "serpapi",
-                    "SerpAPI (search router)",
-                    "SERPAPI_API_KEY",
-                    s.serpapi_api_key,
-                    "https://serpapi.com/manage-api-key",
-                ),
-                (
-                    "scrapingdog",
-                    "ScrapingDog (search router)",
-                    "SCRAPINGDOG_API_KEY",
-                    s.scrapingdog_api_key,
-                    "https://www.scrapingdog.com",
-                ),
-                (
-                    "searlo",
-                    "Searlo (search router)",
-                    "SEARLO_API_KEY",
-                    s.searlo_api_key,
-                    "https://searlo.tech",
-                ),
-                (
-                    "tavily",
-                    "Tavily (search router)",
-                    "TAVILY_API_KEY",
-                    s.tavily_api_key,
-                    "https://app.tavily.com",
-                ),
-                (
-                    "groq",
-                    "Groq (LLM fallback)",
-                    "GROQ_API_KEY",
-                    s.groq_api_key,
-                    "https://console.groq.com/keys",
-                ),
-                (
-                    "ensembledata",
-                    "EnsembleData (social)",
-                    "ENSEMBLEDATA_API_TOKEN",
-                    s.ensembledata_api_token,
-                    "https://ensembledata.com",
-                ),
-                (
-                    "scrapecreators",
-                    "ScrapeCreators (social)",
-                    "SCRAPECREATORS_API_KEY",
-                    s.scrapecreators_api_key,
-                    "https://scrapecreators.com",
-                ),
-                (
-                    "socialcrawl",
-                    "SocialCrawl (social)",
-                    "SOCIALCRAWL_API_KEY",
-                    s.socialcrawl_api_key,
-                    "https://socialcrawl.dev",
-                ),
-                (
-                    "hikerapi",
-                    "HikerAPI (Instagram)",
-                    "HIKERAPI_ACCESS_KEY",
-                    s.hikerapi_access_key,
-                    "https://hikerapi.com",
-                ),
-                (
-                    "gmail_draft",
-                    "Gmail drafts/sending (App Password)",
-                    "GMAIL_APP_PASSWORD",
-                    s.gmail_app_password,
-                    "https://myaccount.google.com/apppasswords",
-                ),
-            )
-        ],
-        (
-            "brave",
-            "Brave Search",
-            ("BRAVE_SEARCH_API_KEY",),
-            _has(s.brave_search_api_key),
-            True,
-            "https://brave.com/search/api/",
-            search == "brave",
-        ),
-        (
-            "apify",
-            "Apify (Facebook and Instagram posts)",
-            ("APIFY_API_TOKEN",),
-            _has(s.apify_api_token),
-            False,
-            "https://console.apify.com/account/integrations",
-            True,
-        ),
-        (
-            "pagespeed",
-            "PageSpeed Insights",
-            ("GOOGLE_PAGESPEED_API_KEY",),
-            _has(s.google_pagespeed_api_key),
-            False,
-            "https://developers.google.com/speed/docs/insights/v5/get-started",
-            True,
-        ),
-        (
-            "places",
-            "Google Places",
-            ("GOOGLE_PLACES_API_KEY",),
-            _has(s.google_places_api_key),
-            True,
-            "https://console.cloud.google.com/google/maps-apis",
-            True,
-        ),
-        (
-            "smtp",
-            "SMTP → Mailpit (nothing really sent)",
-            ("SMTP_HOST", "SMTP_PORT"),
-            _has(s.smtp_host),
-            False,
-            "",
-            email == "smtp",
-        ),
-        (
-            "mailpit",
-            "Mailpit inbox (replies, alerts)",
-            ("MAILPIT_API_URL",),
-            _has(s.mailpit_api_url),
-            False,
-            "",
-            email == "smtp",
-        ),
-        (
-            "resend",
-            "Resend",
-            ("RESEND_API_KEY", "SENDING_DOMAIN"),
-            _has(s.resend_api_key) and _has(s.sending_domain),
-            True,
-            "https://resend.com",
-            email == "resend",
-        ),
-        (
-            "sender_identity",
-            "Sender identity",
-            ("SENDER_NAME", "SENDER_BUSINESS_NAME", "PORTFOLIO_URL"),
-            sender_ok,
-            False,
-            "",
-            True,
-        ),
-        (
-            "imap",
-            "Reply mailbox (IMAP)",
-            ("REPLY_IMAP_HOST", "REPLY_IMAP_USER", "REPLY_IMAP_PASSWORD"),
-            imap_ok,
-            True,
-            "",
-            email == "resend",
-        ),
-        (
-            "verification",
-            "Email verification (syntax + MX, local)",
-            ("EMAIL_VERIFICATION_PROVIDER",),
-            True,
-            False,
-            "",
-            s.email_verification_provider == "local",
-        ),
-        (
-            "zerobounce",
-            "Email verification (ZeroBounce free tier, local check as fallback)",
-            ("EMAIL_VERIFICATION_API_KEY",),
-            _has(s.email_verification_api_key),
-            False,
-            "https://www.zerobounce.net",
-            s.email_verification_provider == "zerobounce",
-        ),
-        (
-            "reddit",
-            "Reddit Data API (official)",
-            ("REDDIT_CLIENT_ID", "REDDIT_CLIENT_SECRET", "REDDIT_USER_AGENT"),
-            reddit_ok,
-            True,
-            "https://www.reddit.com/prefs/apps",
-            True,
-        ),
-        (
-            "x",
-            "X API (official)",
-            ("X_BEARER_TOKEN",),
-            _has(s.x_bearer_token),
-            True,
-            "https://developer.x.com",
-            True,
-        ),
-        (
-            "meta",
-            "Meta Graph API (official)",
-            ("META_ACCESS_TOKEN",),
-            _has(s.meta_access_token),
-            True,
-            "https://developers.facebook.com",
-            True,
-        ),
-        (
-            "opencorporates",
-            "OpenCorporates",
-            ("OPENCORPORATES_API_KEY",),
-            _has(s.opencorporates_api_key),
-            True,
-            "https://api.opencorporates.com",
-            True,
-        ),
-        (
-            "companies_house",
-            "Companies House",
-            ("COMPANIES_HOUSE_API_KEY",),
-            _has(s.companies_house_api_key),
-            False,
-            "https://developer.company-information.service.gov.uk",
-            True,
-        ),
+        (key, label, (env,), _has(value), False, url, True) for key, label, env, value, url in keyed
+    ]
+    specs += [
+        ("serper", "Serper (Google results)", ("SERPER_API_KEY",), _has(s.serper_api_key), False,
+         "https://serper.dev", search in ("serper", "exa")),
+        ("exa", "Exa search", ("EXA_API_KEY",), _has(s.exa_api_key), False, "https://exa.ai",
+         search in ("serper", "exa")),
+        ("resend", "Resend", ("RESEND_API_KEY", "SENDING_DOMAIN"),
+         _has(s.resend_api_key) and _has(s.sending_domain), True, "https://resend.com",
+         email == "resend"),
+        ("mailbox", "Reply inbox (Gmail IMAP)", ("GMAIL_SENDER", "GMAIL_APP_PASSWORD"), gmail_ok,
+         False, "https://myaccount.google.com/apppasswords", True),
+        ("sender_identity", "Sender identity", ("SENDER_NAME", "SENDER_BUSINESS_NAME",
+         "PORTFOLIO_URL"), sender_ok, False, "", True),
+        ("verification", "Email check (syntax + MX)", ("EMAIL_VERIFICATION_PROVIDER",), True,
+         False, "", s.email_verification_provider == "local"),
+        ("zerobounce", "ZeroBounce email check", ("EMAIL_VERIFICATION_API_KEY",),
+         _has(s.email_verification_api_key), False, "https://www.zerobounce.net",
+         s.email_verification_provider == "zerobounce"),
         # Open data sources that need no key
         ("rss", "RSS / Atom feeds", (), True, False, "", True),
         ("web", "Public websites & directories", (), True, False, "", True),
-    ]
+    ]  # fmt: skip
     out: dict[str, IntegrationStatus] = {}
     for key, label, env, has_keys, paid, url, selected in specs:
-        if s.testing_tier and key in TESTING_OFF:
-            state, note = "off_testing_mode", "Off in testing mode"
+        if s.testing_tier and key in PAID_ONLY:
+            state, note = "off_paid_plan", "Paid plan: off for now"
         elif not selected:
             state, note = "off", "Inactive provider"
         elif not has_keys:
@@ -740,18 +444,12 @@ def integration_status(s: Settings) -> dict[str, IntegrationStatus]:
             state, note = "ready", ""
         out[key] = IntegrationStatus(key, label, env, has_keys, paid, url, state, note)
     # Derived: the licensed social providers (any one with a key runs the social source).
-    social = [out[k] for k in ("ensembledata", "scrapecreators", "socialcrawl", "hikerapi")]
+    social = [out[k] for k in ("ensembledata", "scrapecreators", "socialcrawl")]
     ready = [x for x in social if x.configured]
     out["social_providers"] = IntegrationStatus(
         "social_providers", "Social data providers", tuple(e for x in social for e in x.env_vars),
         bool(ready), False, "", "ready" if ready else "needs_api_key",
         "" if ready else "Set at least one social provider key",
-    )  # fmt: skip
-    # Derived: the inbox for replies and alert emails — Mailpit in testing, IMAP at go-live.
-    inbox = out["mailpit"] if out["mailpit"].configured else out["imap"]
-    out["mailbox"] = IntegrationStatus(
-        "mailbox", f"Inbox ({inbox.label})", inbox.env_vars, inbox.has_keys, inbox.paid,
-        inbox.signup_url, inbox.state, inbox.note,
     )  # fmt: skip
     return out
 

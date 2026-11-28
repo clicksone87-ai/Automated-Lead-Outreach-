@@ -56,7 +56,6 @@ from app.schemas import (
     DeliverabilityOut,
     EvidenceOut,
     EvidenceRef,
-    FreeTierOut,
     GalleryItem,
     IntegrationOut,
     LeadDetail,
@@ -72,10 +71,11 @@ from app.schemas import (
     SettingsOut,
     SourceOut,
     StageCount,
+    UsageOut,
 )
 from app.services import manual_runs, runtime_settings
 from app.services.families import family_for
-from app.services.not_useful_leads import working
+from app.services.not_useful_leads import open_leads, working
 
 STAGES: list[tuple[str, str, set[str]]] = [
     ("discovery", "Discovery", {LeadStatus.DISCOVERED}),
@@ -500,8 +500,10 @@ async def list_leads(
     **filters: Any,
 ) -> LeadPage:
     base = select(Lead, Business.name).outerjoin(Business, Lead.business_id == Business.id)
-    if LeadStatus.NOT_USEFUL not in (filters.get("status") or []):
-        base = base.where(working())  # only an explicit status filter shows them here
+    # Not-useful, trashed and completed leads have their own pages; an explicit status filter
+    # still finds them here.
+    if not filters.get("status"):
+        base = base.where(open_leads())
     base = _lead_filters(base, **filters)
     total = (
         await session.execute(select(func.count()).select_from(base.order_by(None).subquery()))
@@ -519,15 +521,6 @@ async def list_leads(
         page=page,
         page_size=page_size,
     )
-
-
-def _postal_required_in() -> str:
-    """Countries whose rules need the sender's postal address in every email ("none" if none)."""
-    rules = get_rules()
-    codes = sorted(code for code, rule in rules.countries.items() if rule.requires_postal_address)
-    if rules.default is not None and rules.default.requires_postal_address:
-        codes.append("every other country")
-    return ", ".join(codes) or "none"
 
 
 def _dump(obj: Any, *fields: str) -> dict[str, Any]:
@@ -824,8 +817,6 @@ async def settings_view(
         sender_identity={
             "sender_name": settings.sender_name,
             "business_name": settings.sender_business_name,
-            "postal_address": settings.sender_postal_address,
-            "postal_address_required_in": _postal_required_in(),
             "portfolio_url": settings.portfolio_url,
             "sending_domain": settings.sending_domain,
         },
@@ -849,8 +840,8 @@ async def _cached(key: str, ttl: float, fn: Any) -> Any:
     return value
 
 
-async def free_tier(session: AsyncSession, settings: Settings, adapters: Adapters) -> FreeTierOut:
-    """Free-tier usage vs caps + live provider balances (cached 60 s; no credit consumed)."""
+async def usage(session: AsyncSession, settings: Settings, adapters: Adapters) -> UsageOut:
+    """Provider usage vs caps + live provider balances (cached 60 s; no credit consumed)."""
     from app.orchestrator import quota  # noqa: PLC0415
 
     report = await quota.report(session, settings)
@@ -859,17 +850,13 @@ async def free_tier(session: AsyncSession, settings: Settings, adapters: Adapter
     apify_usage = (
         await _cached("apify", 60, adapters.apify.monthly_usage) if adapters.apify else None
     )
-    info_fn = getattr(adapters.mailbox, "info", None)
-    mail_info = await _cached("mailpit", 30, info_fn) if info_fn else None
-    return FreeTierOut(
+    return UsageOut(
         app_tier=str(settings.app_tier),
-        testing_mode=settings.testing_tier,
         quotas=[QuotaOut.model_validate(r) for r in report],
         serper_credits_live=credits,
         apify_used_usd_live=apify_usage["used_usd"] if apify_usage else None,
         apify_limit_usd_live=apify_usage["limit_usd"] if apify_usage else None,
         apify_cycle_end=apify_usage["cycle_end"] if apify_usage else None,
-        mailpit_messages=int(mail_info.get("Messages", 0)) if mail_info else None,
         routes=await provider_routes(session, settings, adapters, report),
     )
 

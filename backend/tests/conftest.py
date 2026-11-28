@@ -22,7 +22,7 @@ _DATA_DIR = str(Path(tempfile.gettempdir()) / "leads-test-data")
 os.environ["APP_MODE"] = "test"  # must be set before app.config is imported (skips .env)
 
 # Hermetic tests: inside the api container every .env line is a real environment variable
-# (live keys, MONTHLY_BUDGET_USD=0, SMTP_HOST=mailpit, ...). Drop every variable that names a
+# (live keys, MONTHLY_BUDGET_USD=0, ...). Drop every variable that names a
 # config field, then set only what the suite needs. Tests never make live calls.
 from app.config import Settings  # noqa: E402
 
@@ -35,8 +35,6 @@ os.environ.update(
         "APP_TIER": "free",
         "DATABASE_URL": TEST_DB,
         "DATA_DIR": _DATA_DIR,
-        "SMTP_HOST": "",  # no SMTP → mock email
-        "MAILPIT_API_URL": "",  # no Mailpit → mock mailbox
         "EMAIL_VERIFICATION_PROVIDER": "zerobounce",  # no key → mock verifier
     }
 )
@@ -113,3 +111,17 @@ async def db(migrated: None) -> AsyncIterator[None]:
     get_engine.cache_clear()
     get_sessionmaker.cache_clear()
     get_adapters.cache_clear()
+
+
+@pytest.fixture
+def in_business_hours(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Deliver at once whatever day and hour the suite runs; the sending window itself has
+    its own tests."""
+    from app.agents.outreach import agent as outreach_agent  # noqa: PLC0415
+    from app.services import outreach_jobs  # noqa: PLC0415
+
+    def now(now: object, *args: object, **kwargs: object) -> object:
+        return now
+
+    monkeypatch.setattr(outreach_agent, "next_send_time", now)
+    monkeypatch.setattr(outreach_jobs, "next_send_time", now)

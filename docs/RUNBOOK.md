@@ -31,7 +31,6 @@ make check-providers      # one live call per configured provider
 |---|---|
 | Dashboard | http://localhost:3000 |
 | API and OpenAPI docs | http://localhost:8000/api/docs |
-| Mailpit (all outgoing email) | http://localhost:8025 |
 | Adminer (server `postgres`, user/password/db `leads`) | http://localhost:8081 |
 | Website previews | `http://<preview_id>.preview.localhost:8080` |
 | Preview-only port for a tunnel (static previews only) | `http://127.0.0.1:8090/p/<preview_id>/` |
@@ -61,7 +60,7 @@ Every lead goes through the **fast lane**: a rule-based prefilter (no LLM), batc
 (up to 20 leads per Gemini call), contact finding, a light audit (static checks and cached
 PageSpeed, no browser) and a text-only draft: an email for a verified address, otherwise
 **Track B** manual drafts (a public reply, a DM and a contact-form message that a person
-posts by hand; nothing is ever posted automatically). Leads that hit a free-tier cap or a
+posts by hand; nothing is ever posted automatically). Leads that hit a provider cap or a
 transient error wait for the sweep (every 5 minutes) instead of retrying in place.
 
 The **heavy lane** adds logo sets (wordmark, mark, reversed, mono, animated), a website preview
@@ -98,8 +97,8 @@ Leads stopped under the old statuses are moved by the migration `a6d2861ea1b3`; 
 mapping can be run again at any time with `docker compose exec api python -m app.cli
 map-not-useful` (idempotent).
 
-Manual **Run now** on a source that spends a limited free tier (Apify, Serper) asks for
-confirmation, is limited to one run per source per hour, and is refused when the free cap
+Manual **Run now** on a source with a limited allowance (Apify, Serper) asks for
+confirmation, is limited to one run per source per hour, and is refused when the remaining cap
 cannot cover the run. Serper credits are one-time, so a daily ceiling
 (`SERPER_DAILY_CAP`, default 60) spreads them out.
 
@@ -108,13 +107,19 @@ Day to day, the dashboard is the main interface:
 1. **Approvals**: read each email next to its claims and evidence, then approve, edit or
    reject it (keyboard: j/k/a/e/r).
 2. **Inbox**: positive replies, and quote, contract, payment and delivery status per deal.
-3. **Sources**: free-tier usage and source health. **Overview** shows worker and scheduler
+3. **Sources**: provider usage and source health. **Overview** shows worker and scheduler
    heartbeats and agent errors.
 4. **Reports**: weekly results by source, service, country, trigger and template.
 
-To test replies locally, reply to a message from the Mailpit UI or send an email to
-`replies@test-agency.local` through Mailpit's SMTP port (`localhost:1025`) with `In-Reply-To`
-set to the original Message-ID. The scheduler reads the reply inbox every five minutes.
+5. **Manual outreach**: leads without an email. Post the copy by hand and mark it as sent, or,
+   for "Find a contact" items, search for one: save it (an email opens the draft in Gmail) or
+   choose **Not found** to move the lead to the trash.
+6. **Completed**: every lead that was reached, with what was sent, when and how.
+7. **Trash**: deleted leads, restorable for 15 days, then removed for good (03:45 daily).
+
+Replies are read every five minutes from the `GMAIL_SENDER` inbox over IMAP (needs
+`GMAIL_APP_PASSWORD` and IMAP enabled in Gmail). Only replies to our own emails are taken;
+other mail is not touched and nothing is marked as read.
 
 ## Configuration
 
@@ -127,7 +132,7 @@ Main switches:
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `APP_TIER` | `free` | `free` uses free-tier providers only and forces paid integrations off |
+| `APP_TIER` | `free` | `free` keeps paid-plan integrations (Resend) off; switch when the APIs move to paid plans |
 | `EXCLUDED_COUNTRIES` | `PK,IN,BD` | markets never searched, stored or contacted |
 | `ALL_COUNTRIES_OUTREACH_ENABLED` | `true` | every other country is a market; `false` limits it to the target countries in Settings |
 | `SOCIAL_MAX_POST_AGE_HOURS` | `8` | every social post must carry its time and be at most this old when stored; undated posts are dropped |
@@ -135,7 +140,7 @@ Main switches:
 | `SEARCH_PROVIDER_ORDER` | `serper,serpapi,scrapingdog,searlo,tavily,exa` | search router order; each provider has its own `*_CAP` |
 | `SOCIAL_SOURCES_ENABLED` / `SOCIAL_PLATFORMS` | `true` / all | social providers and platforms (LinkedIn only through the providers' LinkedIn endpoints) |
 | `SOCIAL_PROVIDER_DAILY_CAP` | `50` | credits per social provider per day (1 per search; SocialCrawl LinkedIn 5) |
-| `OUTREACH_EMAIL_MODE` | `gmail` | `gmail` (drafts or compose links from `GMAIL_SENDER`) or `provider` (`EMAIL_PROVIDER`: Mailpit / Resend) |
+| `OUTREACH_EMAIL_MODE` | `gmail` | `gmail` (drafts or compose links from `GMAIL_SENDER`) or `provider` (`EMAIL_PROVIDER`: Resend) |
 | `GMAIL_APP_PASSWORD` / `GMAIL_DELIVERY` | empty / `draft` | with an App Password: `draft` = IMAP draft with attachments, `send` = SMTP (587 STARTTLS, falls back to 465 SSL); without: compose links |
 | `PUBLIC_PREVIEW_BASE_URL` | empty | tunnel hostname of the preview-only port; empty = screenshots only, no preview link |
 | `CLOUDFLARE_TUNNEL_TOKEN` | empty | named tunnel token for the `tunnel` service; empty = quick tunnel with a changing `trycloudflare.com` address |
@@ -143,15 +148,15 @@ Main switches:
 | `EMAIL_VERIFICATION_PROVIDER` | `zerobounce` | ZeroBounce within `ZEROBOUNCE_MONTHLY_CAP`, local syntax + MX check as fallback |
 | `MONTHLY_BUDGET_USD` / `DAILY_BUDGET_USD` | `0` | paid spend caps; `0` means no paid call can run |
 
-Free-tier keys: `GEMINI_API_KEY`, `GROQ_API_KEY`, `SERPER_API_KEY` (+ `_FALLBACK`),
+API keys: `GEMINI_API_KEY`, `GROQ_API_KEY`, `SERPER_API_KEY` (+ `_FALLBACK`),
 `SERPAPI_API_KEY`, `SCRAPINGDOG_API_KEY`, `SEARLO_API_KEY`, `TAVILY_API_KEY`, `EXA_API_KEY`,
 `APIFY_API_TOKEN` (Facebook and Instagram only), `ENSEMBLEDATA_API_TOKEN`, `SCRAPECREATORS_API_KEY`,
-`SOCIALCRAWL_API_KEY`, `HIKERAPI_ACCESS_KEY`, `COMPANIES_HOUSE_API_KEY`,
+`SOCIALCRAWL_API_KEY`, `COMPANIES_HOUSE_API_KEY`,
 `GOOGLE_PAGESPEED_API_KEY`, `EMAIL_VERIFICATION_API_KEY`. Open data (Overpass, FR
 recherche-entreprises, NO brreg) needs no key. A missing key turns that integration
 off and the Sources page shows "Needs API key"; the system keeps running without it.
 
-Free-tier usage is tracked against each provider's own limit (by default Gemini 500
+Usage is tracked against each provider's own limit (by default Gemini 500
 requests/day, Serper 2,500 credits, Exa $10 credit, Apify $5/month split between Facebook and Instagram, PageSpeed
 400/day). When a limit is reached, that work pauses until it resets.
 
@@ -159,7 +164,7 @@ Outreach rules per country live in `backend/app/policy/country_rules.yaml`. Ever
 country and, through the file's `default` entry, every unlisted one may be drafted and sent to,
 except `EXCLUDED_COUNTRIES`. `sending_enabled: false` switches sending off for one country and
 `requires_prior_consent: true` blocks cold email; `legal_reviewed` only records whether a lawyer
-has confirmed the entry. Free-tier caps and live usage per provider are on the Sources page, and
+has confirmed the entry. Caps and live usage per provider are on the Sources page, and
 `docs/API_AND_ENDPOINTS.md` lists every external service. Pricing packages are seeded by `make seed`
 (`backend/app/services/seed.py`) and shown in Settings.
 
@@ -206,12 +211,9 @@ To check a backup without touching live data, restore it into a scratch database
    `country_rules.yaml`.
 2. Set up a separate sending domain with SPF, DKIM and DMARC. A warm-up schedule is
    configured in Settings.
-3. Set `APP_TIER=paid`, `EMAIL_PROVIDER=resend`, `RESEND_API_KEY`, `SENDING_DOMAIN` and the
-   reply mailbox (`REPLY_IMAP_*`).
+3. Set `APP_TIER=paid`, `EMAIL_PROVIDER=resend`, `RESEND_API_KEY`, `SENDING_DOMAIN` (replies keep coming from the Gmail inbox).
 4. Set the real sender identity (`SENDER_NAME`, `SENDER_BUSINESS_NAME`, `PORTFOLIO_URL`) and a
-   long random `APP_SECRET`. `SENDER_POSTAL_ADDRESS` is optional: emails to countries whose
-   rules set `requires_postal_address` (none at the moment, the US included) wait until it is
-   set, and every other email leaves it out of the footer. Emails approved while the details were
+   long random `APP_SECRET`. No postal address is used (the business works virtually). Emails approved while the details were
    placeholders are drafted with the real ones: the footer and sign-off are rendered again
    just before delivery.
 5. Optionally enable paid email verification (`EMAIL_VERIFICATION_PROVIDER=zerobounce`).
@@ -226,7 +228,7 @@ the preview-only Caddy port through a Cloudflare Tunnel.
 
 Port `8090` (bound to 127.0.0.1 like every other port) serves only the static preview files at
 `/p/<preview_id>/` from `./data/previews/<preview_id>/site`, read-only. It has no
-`reverse_proxy`, so the API, the dashboard, Mailpit and Adminer cannot be reached through it.
+`reverse_proxy`, so the API, the dashboard and Adminer cannot be reached through it.
 There are no directory listings, dotfiles are hidden, only GET and HEAD are allowed, every
 response is `noindex` with security headers, and anything else returns 404.
 
@@ -346,6 +348,6 @@ about 4.5 GB of memory; 4 vCPU / 8 GB is enough.
 | Dashboard shows "API unreachable" | `docker compose ps` and `docker compose logs api --tail 50` |
 | Ports stop answering after Docker restarts | `docker compose up -d --force-recreate` |
 | A source shows "Degraded" | the provider failed or returned nothing; details are on the source card |
-| Leads paused on a free-tier or budget cap | the cap resets daily or monthly (see Sources) |
+| Leads paused on a provider or budget cap | the cap resets daily or monthly (see Sources) |
 | The first preview after a template change is slow | the template is compiled once per version (npm install + tsc + CSS); later previews render in about a second |
 | Docker disk filling up | `docker builder prune --keep-storage 3GB` |

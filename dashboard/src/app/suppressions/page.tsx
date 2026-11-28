@@ -21,7 +21,7 @@ export default function SuppressionsPage() {
       <PageHeader
         title="Suppression list"
         description="Permanent: unsubscribes, declines, bounces and complaints. Nobody on this list is ever contacted again, through any source or agent."
-        actions={data && <StatusPill tone="neutral">{data.length} entries</StatusPill>}
+        actions={data && <p className="tabular text-sm text-muted-foreground">{data.length} entries</p>}
       />
       <Panel className="mb-6">
         <PanelHeader title="Add manually" description="An email address or a whole domain." />

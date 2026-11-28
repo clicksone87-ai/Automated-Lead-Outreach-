@@ -18,7 +18,7 @@ from app.adapters.mailbox import MailItem
 from app.adapters.registry import build_adapters
 from app.agents.outreach.agent import OutreachAgent
 from app.agents.proposal.agent import Claim, ProposalAgent, ProposalDraft
-from app.config import POSTAL_HOLD, SENDER_HOLD, Settings
+from app.config import SENDER_HOLD, Settings
 from app.db.models import (
     Audit,
     Brief,
@@ -39,26 +39,23 @@ from app.db.models import (
 from app.db.session import session_scope
 from app.orchestrator import runs
 from app.orchestrator.agents import AgentContext
-from app.policy import engine as policy_engine
-from app.policy.country_rules import load_rules
 from app.services import autonomy, outreach_jobs, runtime_settings
 from app.services.sending import is_business_time, next_send_time
 from app.services.unsubscribe import make_token, read_token
 
-pytestmark = [pytest.mark.db, pytest.mark.usefixtures("db")]
+pytestmark = [pytest.mark.db, pytest.mark.usefixtures("db", "in_business_hours")]
 
 
 def _settings(tmp: Path) -> Settings:
     return Settings(_env_file=None, demo_mode=True, data_dir=tmp, sender_name="Sam", sender_business_name="Northwind Studio",
-                    sender_postal_address="1 Test Street", portfolio_url="https://northwind.studio")  # type: ignore[call-arg]  # fmt: skip
+                    portfolio_url="https://northwind.studio")  # type: ignore[call-arg]  # fmt: skip
 
 
-class SandboxEmail:
-    """Behaves like SMTP → Mailpit: records messages, reports delivered."""
+class RecordingEmail:
+    """Records every message and reports it delivered."""
 
     name: ClassVar[str] = "sandbox_email"
     is_mock: ClassVar[bool] = False
-    is_sandbox = True
 
     def __init__(self) -> None:
         self.sent: list[OutgoingEmail] = []
@@ -71,8 +68,8 @@ class SandboxEmail:
         return DeliveryEvent(provider_id=provider_id, status="delivered")
 
 
-class RealEmail(SandboxEmail):
-    is_sandbox = False
+class RealEmail(RecordingEmail):
+    pass
 
 
 async def _lead(
@@ -172,7 +169,7 @@ async def test_proposal_claims_map_to_evidence_and_wait_for_approval(tmp_path: P
         "preview_pdf",
         "audit_pdf",
     }
-    assert "Northwind Studio" in p.body_text and "1 Test Street" in p.body_text
+    assert "Northwind Studio" in p.body_text
     # Local mode (no PUBLIC_API_BASE_URL): recipients cannot open localhost, so the footer
     # offers the reply-based unsubscribe instead of the one-click page.
     assert "mailto:replies@test-agency.local?subject=unsubscribe" in p.body_text
@@ -244,11 +241,11 @@ async def test_held_email_goes_out_with_the_sender_details_set_later(tmp_path: P
     goes out carries them (footer and sign-off are rendered again just before delivery)."""
     early = _settings(tmp_path).model_copy(update={
         "sender_name": "Test Sender", "sender_business_name": "Test Agency",
-        "sender_postal_address": "", "portfolio_url": "https://example.com"})  # fmt: skip
+        "portfolio_url": "https://example.com"})  # fmt: skip
     lead_id = await _lead(early)
     await _propose(early, lead_id)
     await _approve(lead_id)
-    outbox = SandboxEmail()
+    outbox = RecordingEmail()
     held = await _send(early, lead_id, outbox)
     assert held.reason == SENDER_HOLD and outbox.sent == []
 
@@ -256,55 +253,12 @@ async def test_held_email_goes_out_with_the_sender_details_set_later(tmp_path: P
     sent = await _send(real, lead_id, outbox)
     assert sent.status == LeadStatus.SENT, sent.reason
     (email,) = outbox.sent
-    assert "Northwind Studio · 1 Test Street" in email.text
+    assert "Northwind Studio" in email.text
     assert "Test Agency" not in email.text and "Test Agency" not in email.html
     async with session_scope() as s:
         p = (await s.execute(select(Proposal).where(Proposal.lead_id == lead_id))).scalar_one()
     assert p.body_text == email.text  # the stored copy is what was sent
     assert not p.edited_by_human
-
-
-async def test_every_country_goes_out_without_a_postal_address(tmp_path: Path) -> None:
-    """Owner decision 2026-11-25: no country waits for the address, the US included."""
-    no_postal = _settings(tmp_path).model_copy(update={"sender_postal_address": ""})
-    us = await _lead(no_postal)
-    gb = await _lead(no_postal, email="owner@leedsjoinery.example", country="GB",
-                     domain="leedsjoinery.example")  # fmt: skip
-    outbox = SandboxEmail()
-    for lead_id in (us, gb):
-        await _propose(no_postal, lead_id)
-        await _approve(lead_id)
-        sent = await _send(no_postal, lead_id, outbox)
-        assert sent.status == LeadStatus.SENT, sent.reason
-    assert len(outbox.sent) == 2
-    for email in outbox.sent:
-        assert "Northwind Studio\n" in email.text and "Northwind Studio ·" not in email.text
-
-
-async def test_a_country_whose_rules_need_a_postal_address_waits_for_one(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    rules = tmp_path / "rules.yaml"
-    rules.write_text(
-        "version: 1\ncountries:\n  US: {name: US, enabled: true, sending_enabled: true,"
-        " requires_prior_consent: false, requires_postal_address: true,"
-        " allowed_recipient_types: [corporate_entity]}\n",
-        encoding="utf-8",
-    )
-    monkeypatch.setattr(policy_engine, "get_rules", lambda: load_rules(rules))
-    no_postal = _settings(tmp_path).model_copy(update={"sender_postal_address": ""})
-    us = await _lead(no_postal)
-    await _propose(no_postal, us)
-    await _approve(us)
-    outbox = SandboxEmail()
-
-    held = await _send(no_postal, us, outbox)
-    assert held.status == LeadStatus.APPROVED and held.reason == POSTAL_HOLD
-    assert outbox.sent == []
-
-    resumed = await _send(_settings(tmp_path), us, outbox)  # an address is set now
-    assert resumed.status == LeadStatus.SENT, resumed.reason
-    assert "Northwind Studio · 1 Test Street" in outbox.sent[-1].text
 
 
 class InventingLLM:
@@ -338,14 +292,14 @@ async def test_stage_two_auto_approves(tmp_path: Path) -> None:
     assert outcome.proceed and outcome.status == LeadStatus.APPROVED
 
 
-async def test_sandbox_send_is_idempotent_with_unsubscribe_headers(tmp_path: Path) -> None:
+async def test_send_is_idempotent_with_unsubscribe_headers(tmp_path: Path) -> None:
     settings = _settings(tmp_path)
     lead_id = await _lead(settings)
     await _propose(settings, lead_id)
     await _approve(lead_id)
-    sandbox = SandboxEmail()
+    sandbox = RecordingEmail()
     outcome = await _send(settings, lead_id, sandbox)
-    assert outcome.status == LeadStatus.SENT and "Mailpit" in outcome.reason
+    assert outcome.status == LeadStatus.SENT, outcome.reason
     email = sandbox.sent[0]
     # Local mode: only the mailto form, so no RFC 8058 one-click header either.
     assert (
@@ -359,7 +313,7 @@ async def test_sandbox_send_is_idempotent_with_unsubscribe_headers(tmp_path: Pat
     async with session_scope() as s:
         msgs = (await s.execute(select(Message))).scalars().all()
         biz = (await s.execute(select(Business))).scalar_one()
-    assert len(msgs) == 1 and msgs[0].sandbox and msgs[0].message_id_header
+    assert len(msgs) == 1 and msgs[0].message_id_header
     assert biz.cooldown_until is not None
 
 
@@ -370,7 +324,7 @@ async def test_public_api_url_adds_one_click_unsubscribe(tmp_path: Path) -> None
     lead_id = await _lead(settings)
     await _propose(settings, lead_id)
     await _approve(lead_id)
-    sandbox = SandboxEmail()
+    sandbox = RecordingEmail()
     await _send(settings, lead_id, sandbox)
     email = sandbox.sent[0]
     assert email.headers["List-Unsubscribe-Post"] == "List-Unsubscribe=One-Click"
@@ -439,7 +393,7 @@ async def test_replies_positive_to_inbox_and_unsubscribe_suppresses(tmp_path: Pa
     lead_id = await _lead(settings)
     await _propose(settings, lead_id)
     await _approve(lead_id)
-    await _send(settings, lead_id, SandboxEmail())
+    await _send(settings, lead_id, RecordingEmail())
     async with session_scope() as s:
         msg = (await s.execute(select(Message))).scalar_one()
     adapters = build_adapters(settings)
@@ -474,7 +428,7 @@ async def test_follow_up_after_delay_threaded(tmp_path: Path) -> None:
     lead_id = await _lead(settings)
     await _propose(settings, lead_id)
     await _approve(lead_id)
-    sandbox = SandboxEmail()
+    sandbox = RecordingEmail()
     await _send(settings, lead_id, sandbox)
     async with session_scope() as s:
         msg = (await s.execute(select(Message))).scalar_one()
@@ -523,6 +477,6 @@ async def test_sandbox_still_enforces_recipient_type_rules(tmp_path: Path) -> No
         lead.recipient_type = "consumer"  # type: ignore[union-attr]
     await _propose(settings, lead_id)
     await _approve(lead_id)
-    sandbox = SandboxEmail()
+    sandbox = RecordingEmail()
     outcome = await _send(settings, lead_id, sandbox)
     assert not outcome.proceed and "recipient type" in outcome.reason and not sandbox.sent

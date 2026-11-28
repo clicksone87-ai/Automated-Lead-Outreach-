@@ -103,7 +103,7 @@ def quotas(s: Settings) -> dict[str, Quota]:
     ]
     q += [
         Quota(p, p, "day", "units", s.social_provider_daily_cap, "credits/day")
-        for p in ("ensembledata", "scrapecreators", "socialcrawl", "hikerapi")
+        for p in ("ensembledata", "scrapecreators", "socialcrawl")
     ]
     q += [
         Quota(

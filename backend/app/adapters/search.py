@@ -5,13 +5,10 @@ from __future__ import annotations
 import hashlib
 from typing import ClassVar, Protocol
 
-import httpx
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.adapters.base import AdapterUnavailableError
-from app.orchestrator import budget
-from app.services import runtime_settings
 
 
 class SearchResult(BaseModel):
@@ -37,61 +34,6 @@ class SearchAdapter(Protocol):
         freshness: str | None = None,
         page: int = 1,
     ) -> list[SearchResult]: ...
-
-
-class BraveSearch:
-    name: ClassVar[str] = "brave"
-    is_mock: ClassVar[bool] = False
-    ENDPOINT = "https://api.search.brave.com/res/v1/web/search"
-
-    def __init__(self, api_key: str, client: httpx.AsyncClient | None = None) -> None:
-        self._key = api_key
-        self._client = client or httpx.AsyncClient(timeout=20)
-
-    async def search(
-        self,
-        session: AsyncSession,
-        query: str,
-        *,
-        agent: str,
-        country: str | None = None,
-        language: str | None = None,
-        count: int = 20,
-        freshness: str | None = None,
-        page: int = 1,
-    ) -> list[SearchResult]:
-        rs = await runtime_settings.load(session)
-        await budget.charge(
-            session,
-            provider="brave",
-            agent=agent,
-            amount_usd=rs.provider_prices.get("brave", 0.005),
-            description=f"search: {query[:80]}",
-        )
-        params: dict[str, str | int] = {"q": query, "count": min(count, 20)}
-        if country:
-            params["country"] = "GB" if country.upper() == "UK" else country.upper()
-        if language:
-            params["search_lang"] = language
-        if freshness:
-            params["freshness"] = freshness
-        resp = await self._client.get(
-            self.ENDPOINT,
-            params=params,
-            headers={"X-Subscription-Token": self._key, "Accept": "application/json"},
-        )
-        resp.raise_for_status()
-        results = resp.json().get("web", {}).get("results", [])
-        return [
-            SearchResult(
-                title=r.get("title", ""),
-                url=r["url"],
-                description=r.get("description", ""),
-                age=r.get("age") or r.get("page_age"),
-            )
-            for r in results
-            if r.get("url")
-        ]
 
 
 class MockSearch:

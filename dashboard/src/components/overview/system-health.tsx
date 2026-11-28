@@ -17,7 +17,7 @@ export function SystemHealth() {
     <Panel>
       <PanelHeader
         title="System health"
-        description="Worker and scheduler heartbeats, agent errors (24 h), source health and free-tier quotas."
+        description="Worker and scheduler heartbeats, agent errors (24 h), source health and provider limits."
         action={
           data.status === "ok" ? (
             <StatusPill tone="success"><CheckCircle2 className="size-3" aria-hidden /> All good</StatusPill>

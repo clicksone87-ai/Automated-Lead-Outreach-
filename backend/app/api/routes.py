@@ -27,7 +27,6 @@ from app.schemas import (
     AuditDetail,
     AuditPage,
     CostsOut,
-    FreeTierOut,
     GalleryItem,
     HealthOut,
     IntegrationOut,
@@ -43,6 +42,7 @@ from app.schemas import (
     SourcePatch,
     TimingsOut,
     TunnelOut,
+    UsageOut,
 )
 from app.services import (
     admin,
@@ -79,7 +79,6 @@ async def health(session: SessionDep, settings: SettingsDep) -> HealthOut:
         redis=redis_ok,
         app_mode=str(settings.app_mode),
         app_tier=str(settings.app_tier),
-        testing_mode=settings.testing_tier,
         demo_mode=settings.mocks_allowed,
         integrations_missing=missing,
     )
@@ -264,11 +263,9 @@ async def gallery(session: SessionDep) -> list[GalleryItem]:
     return await queries.gallery(session)
 
 
-@router.get("/free-tier", response_model=FreeTierOut)
-async def free_tier(
-    session: SessionDep, settings: SettingsDep, adapters: AdaptersDep
-) -> FreeTierOut:
-    return await queries.free_tier(session, settings, adapters)
+@router.get("/usage", response_model=UsageOut)
+async def usage(session: SessionDep, settings: SettingsDep, adapters: AdaptersDep) -> UsageOut:
+    return await queries.usage(session, settings, adapters)
 
 
 @router.get("/costs", response_model=CostsOut)

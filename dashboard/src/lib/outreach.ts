@@ -80,6 +80,7 @@ export type AssetKind = "logo" | "website";
 
 /** What the person does next on a manual outreach item (set by the API). */
 export type ManualStep =
+  | "find_contact"
   | "confirm_contact"
   | "prepare_assets"
   | "preparing_assets"
@@ -115,6 +116,10 @@ export interface ManualOutreachItem {
   assets_requested: { kinds: AssetKind[]; steps: string[]; at: string; by: string } | null;
   assets_progress: AssetsProgress | null;
   attachments: { kind: string | null; filename: string | null; url: string }[];
+  /** For a lead that had no contact: what the person found (an email or a link). */
+  found_contact: string | null;
+  /** When the found contact is an email: Gmail opens with the drafted email. */
+  gmail_compose_url: string | null;
   sent_at: string | null;
   sent_by: string | null;
   done_at: string | null;
@@ -134,7 +139,6 @@ export interface AutonomyStatus {
   can_move_up: boolean;
   next_stage: number | null;
   conditions: AutonomyCondition[];
-  sandbox_only: boolean;
 }
 
 export async function call<T>(path: string, init?: RequestInit): Promise<T> {
@@ -219,7 +223,7 @@ function useManualStep<V>(
   body: (vars: V) => Record<string, unknown>,
   success: string,
 ) {
-  const done = useInvalidate([["manual-outreach"], ["overview"], ["leads"], ["not-useful"]]);
+  const done = useInvalidate([["manual-outreach"], ["overview"], ["leads"], ["trash"], ["completed"]]);
   return useMutation({
     mutationFn: (vars: V) =>
       call<ManualOutreachItem>(path(vars), {
@@ -242,7 +246,15 @@ export function useContactFailed() {
   return useManualStep(
     (id: string) => `/api/manual-outreach/${id}/contact-failed`,
     () => ({}),
-    "Moved to Not useful: the contact did not work",
+    "Moved to Trash. You can restore it there for 15 days.",
+  );
+}
+
+export function useContactFound() {
+  return useManualStep(
+    ({ id }: { id: string; value: string }) => `/api/manual-outreach/${id}/contact-found`,
+    ({ value }) => ({ value }),
+    "Contact saved. Send the message, then mark it as sent.",
   );
 }
 
@@ -325,7 +337,7 @@ export function useApprove() {
   return useMutation({
     mutationFn: (id: string) => call<ProposalItem & { queued_for_sending: boolean }>(`/api/proposals/${id}/approve`, { method: "POST", body: JSON.stringify({ approved_by: "dashboard" }) }),
     onSuccess: (p) => {
-      toast.success(p.queued_for_sending ? "Approved — queued for sending (Mailpit in testing mode)" : "Approved");
+      toast.success(p.queued_for_sending ? "Approved: going to your Gmail Drafts" : "Approved");
       done();
     },
     onError: (e: Error) => toast.error(e.message),

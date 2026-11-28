@@ -36,10 +36,8 @@ function Paragraphs({ text }) {
   );
 }
 
-// The postal address is optional: when it is empty the line ends after the business name.
 function senderLine(sender, t) {
-  const business = [sender.businessName, sender.postalAddress].filter(Boolean).join(" · ");
-  return `${t.sentBy} ${sender.name}, ${business}`;
+  return `${t.sentBy} ${sender.name}, ${sender.businessName}`;
 }
 
 function Footer({ sender, unsubscribeUrl, t }) {

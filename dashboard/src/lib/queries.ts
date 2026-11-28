@@ -17,7 +17,7 @@ export const qk = {
   search: (q: string) => ["search", q] as const,
   audits: (page: number) => ["audits", page] as const,
   audit: (leadId: string) => ["audit", leadId] as const,
-  freeTier: ["free-tier"] as const,
+  usage: ["usage"] as const,
   gallery: ["gallery"] as const,
   timings: (days: number) => ["timings", days] as const,
   platforms: (days: number) => ["platforms", days] as const,
@@ -104,8 +104,8 @@ export function useSources() {
   return useQuery({ queryKey: qk.sources, queryFn: () => unwrap(api.GET("/api/sources")), ...LIVE });
 }
 
-export function useFreeTier() {
-  return useQuery({ queryKey: qk.freeTier, queryFn: () => unwrap(api.GET("/api/free-tier")), refetchInterval: 30_000 });
+export function useUsage() {
+  return useQuery({ queryKey: qk.usage, queryFn: () => unwrap(api.GET("/api/usage")), refetchInterval: 30_000 });
 }
 
 export function useGallery() {
