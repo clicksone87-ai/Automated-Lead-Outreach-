@@ -238,3 +238,30 @@ def test_needs_fast() -> None:
     assert not lanes.needs_fast("awaiting_approval", {"fast": {"finished": "x"}})
     assert lanes.needs_fast("audited", {"fast": {"finished": "x", "retry_after": "y"}})
     assert lanes.needs_fast("paused_budget", {"fast": {"finished": "x"}})
+
+
+async def test_concurrent_batches_share_one_lead_limit(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Several batch jobs in one worker never run more leads at once than the limit."""
+    ids = await _demo_leads(12)
+    first, second = ids[: len(ids) // 2], ids[len(ids) // 2 :]
+    async with session_scope() as s:
+        await lanes.runtime_settings.update(s, {"fast_lane_concurrency": 2}, changed_by="test")
+    real = lanes.pipeline.run_steps
+    in_flight, peak = 0, 0
+
+    async def counting(lead_id, steps, *args, **kwargs):  # type: ignore[no-untyped-def]
+        nonlocal in_flight, peak
+        if list(steps) == list(lanes.FAST_STEPS[:1]):  # the prefilter runs one lead at a time
+            return await real(lead_id, steps, *args, **kwargs)
+        in_flight += 1
+        peak = max(peak, in_flight)
+        try:
+            await asyncio.sleep(0.05)
+            return await real(lead_id, steps, *args, **kwargs)
+        finally:
+            in_flight -= 1
+
+    monkeypatch.setattr(lanes.pipeline, "run_steps", counting)
+    outs = await asyncio.gather(lanes.run_fast_batch(first), lanes.run_fast_batch(second))
+    assert all(out["past_prefilter"] >= 2 for out in outs)  # both batches had parallel work
+    assert peak == 2

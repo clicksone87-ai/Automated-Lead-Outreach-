@@ -17,6 +17,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import uuid
+import weakref
 from collections.abc import Iterable, Sequence
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -296,6 +297,24 @@ def needs_fast(status: str, timings: dict[str, Any] | None) -> bool:
     )
 
 
+_FAST_SLOTS: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, dict[int, asyncio.Semaphore]] = (
+    weakref.WeakKeyDictionary()
+)
+
+
+def fast_slots(limit: int) -> asyncio.Semaphore:
+    """One fast-lane limit for the whole worker process, shared by every batch job.
+
+    Each lead holds a database session while its steps run, so a per-batch limit let several
+    concurrent batches (a large reopen or backlog) take more connections than the pool has.
+    """
+    per_loop = _FAST_SLOTS.setdefault(asyncio.get_running_loop(), {})
+    sem = per_loop.get(limit)
+    if sem is None:
+        sem = per_loop[limit] = asyncio.Semaphore(limit)
+    return sem
+
+
 async def run_fast_batch(
     lead_ids: Sequence[uuid.UUID],
     adapters: Adapters | None = None,
@@ -337,7 +356,7 @@ async def run_fast_batch(
         survivors = await _score(survivors, adapters, rs.scoring_batch_size)
 
     # 3. The remaining fast steps, independent leads side by side.
-    sem = asyncio.Semaphore(rs.fast_lane_concurrency)
+    sem = fast_slots(rs.fast_lane_concurrency)
     results: dict[str, int] = {"finished": 0, "deferred": 0, "failed": 0}
 
     async def one(lead_id: uuid.UUID) -> None:
