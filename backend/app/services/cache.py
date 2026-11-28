@@ -8,14 +8,18 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from sqlalchemy import delete, select
 from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import ApiCache
+
+logger = logging.getLogger(__name__)
 
 
 def make_key(provider: str, payload: Any) -> str:
@@ -39,8 +43,11 @@ async def put(
     stmt = stmt.on_conflict_do_update(
         index_elements=[ApiCache.key], set_={"value": value, "expires_at": expires}
     )
-    async with session.begin_nested():
-        await session.execute(stmt)
+    try:
+        async with session.begin_nested():
+            await session.execute(stmt)
+    except OperationalError as exc:  # a deadlock with another lead caching the same thing
+        logger.info("cache write skipped for %s: %s", provider, type(exc.orig).__name__)
 
 
 async def purge_expired(session: AsyncSession) -> int:

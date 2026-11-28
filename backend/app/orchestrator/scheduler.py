@@ -106,10 +106,16 @@ async def draft_sweep(ctx: dict[str, Any]) -> int:
 
 async def asset_backfill(ctx: dict[str, Any]) -> int:
     """Logos and website previews for leads a person reaches by hand, a few at a time."""
+    from app.orchestrator import quota  # noqa: PLC0415
+
     async with session_scope() as session:
         rs = await runtime_settings.load(session)
+        report = {r["scope"]: r for r in await quota.report(session)}
+        groq_left = report.get("groq", {}).get("remaining")
         picked = await manual_outreach.backfill_assets(
-            session, daily_limit=rs.asset_backfill_daily_limit
+            session,
+            daily_limit=rs.asset_backfill_daily_limit,
+            llm_left=float("inf") if groq_left is None else float(str(groq_left)),
         )
     return await lanes.send_to_heavy(picked, requested_by=lanes.ASSET_BACKFILL)
 

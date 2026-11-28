@@ -472,9 +472,14 @@ async def prepare_assets(
 
 
 BACKFILL_IN_FLIGHT = 2  # heavy jobs queued at once: real requests never wait behind many
+# Website copy uses one text call per lead; below this many left today, it waits, so the
+# free backfill never takes the calls that drafting messages needs.
+BACKFILL_LLM_RESERVE = 150
 
 
-async def backfill_assets(session: AsyncSession, *, daily_limit: int) -> list[uuid.UUID]:
+async def backfill_assets(
+    session: AsyncSession, *, daily_limit: int, llm_left: float = float("inf")
+) -> list[uuid.UUID]:  # fmt: skip
     """Pick manual-outreach leads that still have no logo or website preview and set them up
     for a free asset run (in-house logos when needed, Groq copy, no Gemini or search credits).
     The person then only downloads the files and sends. Returns the lead ids to queue."""
@@ -510,7 +515,7 @@ async def backfill_assets(session: AsyncSession, *, daily_limit: int) -> list[uu
                 working(),
             )
             .order_by(Lead.intent_score.desc().nulls_last(), Lead.created_at.desc())
-            .limit(room * 20)
+            .limit(room * 200)
         )
     ).all()
     picked: list[uuid.UUID] = []
@@ -520,6 +525,8 @@ async def backfill_assets(session: AsyncSession, *, daily_limit: int) -> list[uu
         kinds = lanes.suggested_kinds(lead.service_needed or [])
         if not kinds or lead.id in picked:
             continue
+        if "website" in kinds and llm_left <= BACKFILL_LLM_RESERVE:
+            continue  # logos alone need no text calls; previews wait for tomorrow's quota
         try:
             await lanes.request_assets(session, lead.id, kinds=kinds, free=True)
         except (lanes.AssetsRequestError, KeyError):

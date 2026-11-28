@@ -188,6 +188,14 @@ class ProposalAgent:
         )
 
     async def run(self, ctx: AgentContext, lead_id: uuid.UUID) -> AgentOutcome:
+        lead = await ctx.session.get(Lead, lead_id)
+        if lead is not None and lead.pipeline_state.get(FREE_ASSETS):
+            added = await self._add_files(ctx, lead)
+            if added is not None:
+                return added
+        return await self._write(ctx, lead_id)
+
+    async def _write(self, ctx: AgentContext, lead_id: uuid.UUID) -> AgentOutcome:
         s = ctx.session
         lead = await s.get(Lead, lead_id)
         brief_row = await s.get(Brief, lead_id)
@@ -460,6 +468,32 @@ class ProposalAgent:
             "contact_form": draft.contact_form_draft
             or f"Hello, we prepared a few free ideas for {name}'s website. Happy to share them if useful.",
         }
+
+    async def _add_files(self, ctx: AgentContext, lead: Lead) -> AgentOutcome | None:
+        """A free asset run keeps the written messages and only adds the new files to them
+        (no LLM call). None when there is no draft yet, so one is written as usual."""
+        current = (
+            await ctx.session.execute(
+                select(Proposal)
+                .where(
+                    Proposal.lead_id == lead.id,
+                    Proposal.approval_status != ApprovalStatus.SUPERSEDED,
+                )
+                .order_by(Proposal.version.desc())
+                .limit(1)
+            )
+        ).scalar_one_or_none()
+        if current is None:
+            return None
+        attachments, preview_url, report = await self._attachments(ctx, lead)
+        current.attachments = attachments
+        current.draft = {**(current.draft or {}), "preview_url": preview_url,
+                         "attachment_report": report}  # fmt: skip
+        return AgentOutcome(
+            False, LeadStatus.AWAITING_APPROVAL,
+            f"{len(attachments)} drafted files added for sending by hand",
+            {"proposal_id": str(current.id)},
+        )  # fmt: skip
 
     @staticmethod
     async def _attachments(

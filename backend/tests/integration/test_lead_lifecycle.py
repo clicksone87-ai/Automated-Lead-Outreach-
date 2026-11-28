@@ -354,3 +354,44 @@ async def test_manual_leads_get_free_assets_automatically() -> None:
     async with session_scope() as s:
         assert await manual_outreach.backfill_assets(s, daily_limit=100) == []  # two in flight
         assert await lanes.heavy_slots_left(s, 10) == 10  # the top-lead limit is untouched
+
+
+async def test_free_runs_add_files_to_the_existing_draft_and_wait_for_text_quota() -> None:
+    """A free asset run keeps the written messages (no LLM call) and only adds the files; with
+    little text quota left, website leads wait while logo-only leads go ahead."""
+    from app.adapters.registry import get_adapters  # noqa: PLC0415
+    from app.agents.proposal.agent import ProposalAgent  # noqa: PLC0415
+    from app.config import get_settings  # noqa: PLC0415
+    from app.db.models import Brief  # noqa: PLC0415
+    from app.orchestrator.steps import FREE_ASSETS  # noqa: PLC0415
+    from app.services import manual_outreach  # noqa: PLC0415
+
+    ids = []
+    for services in (["website"], ["logo"]):
+        lead_id = await _lead(services=services, status=LeadStatus.AWAITING_APPROVAL)
+        async with session_scope() as s:
+            lead = await s.get(Lead, lead_id)
+            assert lead is not None
+            lead.pipeline_state = {"contact_id": str(uuid.uuid4())}
+            s.add(Brief(lead_id=lead_id, data={"agents_to_run": ["proposal"]}))
+            s.add(ManualOutreach(lead_id=lead_id, channel="contact_form",
+                                 post_link="https://biz.example/c", drafts={"dm": "Hi"}))  # fmt: skip
+            s.add(Proposal(lead_id=lead_id, version=1, language="en", subject="Kept",
+                           body_html="<p>x</p>", body_text="Written earlier.",
+                           approval_status=ApprovalStatus.PENDING, draft={}))  # fmt: skip
+        ids.append(lead_id)
+    website_lead, logo_lead = ids
+    async with session_scope() as s:
+        assert await manual_outreach.backfill_assets(s, daily_limit=10, llm_left=50) == [logo_lead]
+    async with session_scope() as s:
+        lead = await s.get(Lead, logo_lead)
+        assert lead is not None and lead.pipeline_state[FREE_ASSETS] is True
+        out = await ProposalAgent().run(AgentContext(s, get_adapters(), get_settings()), logo_lead)
+    assert out.status == LeadStatus.AWAITING_APPROVAL and "files added" in out.reason
+    async with session_scope() as s:
+        [p] = (
+            (await s.execute(select(Proposal).where(Proposal.lead_id == logo_lead))).scalars().all()
+        )
+        assert (p.version, p.body_text) == (1, "Written earlier.")
+    async with session_scope() as s:
+        assert await manual_outreach.backfill_assets(s, daily_limit=10) == [website_lead]
