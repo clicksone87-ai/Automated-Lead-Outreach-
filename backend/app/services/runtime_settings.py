@@ -68,13 +68,18 @@ class RuntimeSettings(BaseModel):
     # keys: "agent:<name>" or "provider:<name>"
     budget_caps: dict[str, BudgetCap] = Field(default_factory=dict)
     enabled_languages: list[str] = Field(default_factory=lambda: list(SUPPORTED_LANGUAGES))
-    sending_languages: list[str] = Field(default_factory=lambda: ["en"])
+    # Every draft language may be sent (owner decision 2026-11-28); a person still presses
+    # Send in Gmail, and a language can be switched off in Settings.
+    sending_languages: list[str] = Field(default_factory=lambda: list(SUPPORTED_LANGUAGES))
     target_countries: list[str] = Field(default_factory=lambda: ["US", "GB"])
     active_industry: str = "home_services"
     min_intent_score: int = Field(default=60, ge=0, le=100)
     # Fast lane: leads per batch LLM scoring call, and leads processed side by side
     scoring_batch_size: int = Field(default=20, ge=1, le=40)
     fast_lane_concurrency: int = Field(default=8, ge=1, le=16)
+    # Emails with a verified address go straight to Gmail Drafts; a person still presses
+    # Send in Gmail (off = every email waits in the approval queue first)
+    gmail_auto_draft: bool = True
     # Heavy lane (logos, website preview, full audit): leads picked per day, minimum intent
     heavy_lane_daily_limit: int = Field(default=10, ge=0, le=200)
     heavy_lane_min_score: int = Field(default=60, ge=0, le=100)

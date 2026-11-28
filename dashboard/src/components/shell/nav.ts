@@ -41,7 +41,7 @@ export const NAV: NavGroup[] = [
         description: "Every open lead with its full history" },
       { href: "/approvals", label: "Approval queue", icon: MailCheck, shortcut: "G Q",
         description: "Approve or edit drafted emails before they reach Gmail" },
-      { href: "/gmail-outbox", label: "Ready in Gmail", icon: Send, shortcut: "G E",
+      { href: "/gmail-outbox", label: "Gmail drafts", icon: Send, shortcut: "G E",
         description: "Emails waiting in your Gmail Drafts: send, then mark as sent" },
       { href: "/manual-outreach", label: "Manual outreach", icon: MessagesSquare, shortcut: "G M",
         description: "Find a contact, copy the ready message, send it by hand" },

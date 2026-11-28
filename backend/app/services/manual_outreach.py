@@ -14,6 +14,7 @@ for a way to reach them and records it, or moves the lead to the trash.
 
 from __future__ import annotations
 
+import re
 import uuid
 from collections.abc import Iterable
 from datetime import UTC, datetime, timedelta
@@ -43,6 +44,7 @@ from app.services import activity, runtime_settings, trash
 from app.services.not_useful_leads import working
 
 FIND_CONTACT = str(ContactType.FIND_CONTACT)
+EMAIL = re.compile(r"[^@\s/]+@[^@\s/]+\.[^@\s/]+")
 
 STEP_STATE: dict[str, str] = {
     RunStatus.SUCCEEDED: "done",
@@ -123,8 +125,12 @@ async def sync_queue(session: AsyncSession) -> int:
                 )
             )
             changed += 1
-        elif existing.post_link != track_b["post_link"] or existing.drafts != drafts:
-            existing.post_link = track_b["post_link"]
+        elif existing.drafts != drafts or (
+            # A contact a person found is kept: the redraft only knows the original link.
+            existing.post_link != track_b["post_link"] and existing.contact_confirmed_at is None
+        ):
+            if existing.contact_confirmed_at is None:
+                existing.post_link = track_b["post_link"]
             existing.drafts = drafts
             changed += 1
     await session.flush()
@@ -350,7 +356,12 @@ async def contact_found(
     session: AsyncSession, item_id: uuid.UUID, value: str, by: str
 ) -> dict[str, object] | None:
     """The person found a way to reach a "find contact" lead (an email address or a profile /
-    contact page link): it is stored as the lead's contact and the item moves on."""
+    contact page link): it is stored as the lead's contact.
+
+    An email address hands the lead over to Gmail: its drafted email is approved with that
+    address and the item leaves this queue (the caller commits, then queues the lead, and the
+    outreach step puts it in Gmail Drafts). A link keeps the item here to send by hand.
+    """
     loaded = await _load(session, item_id)
     if loaded is None:
         return None
@@ -359,33 +370,53 @@ async def contact_found(
     if item.channel != FIND_CONTACT:
         raise ManualOutreachError("only leads without a contact need one found")
     found = value.strip()
-    is_email = "@" in found and "/" not in found and " " not in found
+    is_email = EMAIL.fullmatch(found) is not None
     if not is_email and not found.lower().startswith(("http://", "https://")):
         raise ManualOutreachError("enter an email address or a link starting with https://")
+    proposal = await _latest_proposal(session, lead.id)
+    if is_email and proposal is None:
+        raise ManualOutreachError("the email for this lead is not drafted yet")
+    if is_email and _next_step(item, await _progress(session, lead, item.assets_requested)) == (
+        "preparing_assets"
+    ):
+        # The redraft with the assets would replace the approved email without its address.
+        raise ManualOutreachError("the assets are still being made: try again when they are ready")
     now = datetime.now(UTC)
+    contact_id = None
     if business is not None:
-        exists = (
+        contact_id = (
             await session.execute(
                 select(Contact.id).where(Contact.business_id == business.id, Contact.value == found)
             )
-        ).first()
-        if exists is None:
-            session.add(
-                Contact(
-                    business_id=business.id,
-                    type=ContactType.EMAIL if is_email else ContactType.PLATFORM_REPLY,
-                    value=found,
-                    source_url=f"found by {by}",
-                    # A person checked it by hand; nothing is guessed.
-                    verification_status=VerificationStatus.VALID if is_email
-                    else VerificationStatus.NOT_APPLICABLE,
-                    verified_at=now if is_email else None,
-                )
+        ).scalar_one_or_none()
+        if contact_id is None:
+            contact = Contact(
+                business_id=business.id,
+                type=ContactType.EMAIL if is_email else ContactType.PLATFORM_REPLY,
+                value=found,
+                source_url=f"found by {by}",
+                # A person checked it by hand; nothing is guessed.
+                verification_status=VerificationStatus.VALID if is_email
+                else VerificationStatus.NOT_APPLICABLE,
+                verified_at=now if is_email else None,
             )  # fmt: skip
+            session.add(contact)
+            await session.flush()
+            contact_id = contact.id
     item.post_link = found
     item.contact_confirmed_at, item.contact_confirmed_by = now, by
     await activity.emit(session, "manual_contact_found", f"Contact found by {by}: {found}",
                         lead_id=lead.id)  # fmt: skip
+    if is_email and proposal is not None:
+        # Saving the address is the person's approval of the drafted email.
+        proposal.to_email, proposal.contact_id = found, contact_id
+        proposal.approval_status = ApprovalStatus.APPROVED
+        proposal.approved_by, proposal.approved_at = by, now
+        lead.status, lead.status_reason = (
+            LeadStatus.APPROVED,
+            f"email found by {by}: going to Gmail Drafts",
+        )
+        item.status, item.done_at, item.done_by = ManualOutreachStatus.DONE, now, by
     await session.flush()
     return await _item_out(session, item, lead, business)
 

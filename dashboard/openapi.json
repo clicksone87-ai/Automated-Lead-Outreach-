@@ -1985,7 +1985,7 @@
     "/api/manual-outreach/{item_id}/contact-found": {
       "post": {
         "summary": "Manual Outreach Contact Found",
-        "description": "A person found a way to reach a lead that had none: an email address or a link.",
+        "description": "A person found a way to reach a lead that had none: an email address or a link. An\nemail approves the drafted email for it, which is then queued for its Gmail draft.",
         "operationId": "manual_outreach_contact_found_api_manual_outreach__item_id__contact_found_post",
         "parameters": [
           {

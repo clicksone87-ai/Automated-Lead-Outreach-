@@ -26,7 +26,7 @@ from app.orchestrator.queue import (
     enqueue_source,
     redis_settings,
 )
-from app.services import backup, cache, outreach_jobs
+from app.services import auto_draft, backup, cache, outreach_jobs, runtime_settings
 from app.services.reddit_retention import expire_reddit_text
 
 logger = logging.getLogger(__name__)
@@ -79,10 +79,14 @@ async def fast_sweep(ctx: dict[str, Any]) -> int:
 
 
 async def draft_sweep(ctx: dict[str, Any]) -> int:
-    """Resume reachable leads with a known need that stopped before their draft, and approved
-    emails that were held because the sender identity was still a placeholder."""
+    """Resume reachable leads with a known need that stopped before their draft, approved
+    emails that were held because the sender identity was still a placeholder, and emails
+    still waiting for approval that now go straight to Gmail Drafts."""
     async with session_scope() as session:
         due = await lanes.due_for_drafts(session)
+        rs = await runtime_settings.load(session)
+        due += [lid for lid in await auto_draft.approve_pending(session, rs, get_adapters().email)
+                if lid not in due]  # fmt: skip
         if not sender_placeholders(get_settings()):
             due += [lid for lid in await lanes.held_for_sender(session) if lid not in due]
     return await lanes.enqueue_drafts(due)

@@ -104,18 +104,34 @@ cannot cover the run. Serper credits are one-time, so a daily ceiling
 
 Day to day, the dashboard is the main interface:
 
-1. **Approvals**: read each email next to its claims and evidence, then approve, edit or
-   reject it (keyboard: j/k/a/e/r).
-2. **Inbox**: positive replies, and quote, contract, payment and delivery status per deal.
-3. **Sources**: provider usage and source health. **Overview** shows worker and scheduler
+1. **Gmail drafts**: every email for a lead with a verified address goes straight into the
+   `GMAIL_SENDER` Gmail Drafts (Settings > Autonomy: "Put emails straight into Gmail Drafts",
+   on by default; needs `GMAIL_APP_PASSWORD`). Read it in Gmail, press Send there, then **Mark
+   as sent** here. Leads whose logos and preview are still being made wait for them, so the
+   draft has its attachments.
+2. **Approvals**: emails wait here instead while no App Password is set (they move to Gmail
+   Drafts on the next draft sweep once it is), when the switch is off, or when the email adapter
+   sends by itself; approve, edit or reject each one (keyboard: j/k/a/e/r).
+3. **Manual outreach**: leads without an email. Post the copy by hand and mark it as sent, or,
+   for "Find a contact" items, search for one. An email address (**Send to Gmail draft**) puts
+   the drafted email in Gmail Drafts and the item leaves the queue; a link keeps it here to send
+   by hand; **Not found** moves the lead to the trash.
+4. **Completed**: every lead that was reached, with what was sent, when and how.
+5. **Trash**: deleted leads, restorable for 15 days, then removed for good (03:45 daily).
+6. **Inbox**: positive replies, and quote, contract, payment and delivery status per deal.
+7. **Sources**: provider usage and source health. **Overview** shows worker and scheduler
    heartbeats and agent errors.
-4. **Reports**: weekly results by source, service, country, trigger and template.
+8. **Reports**: weekly results by source, service, country, trigger and template.
 
-5. **Manual outreach**: leads without an email. Post the copy by hand and mark it as sent, or,
-   for "Find a contact" items, search for one: save it (an email opens the draft in Gmail) or
-   choose **Not found** to move the lead to the trash.
-6. **Completed**: every lead that was reached, with what was sent, when and how.
-7. **Trash**: deleted leads, restorable for 15 days, then removed for good (03:45 daily).
+Every country is a market except `EXCLUDED_COUNTRIES`, and all 16 draft languages are on for
+drafting and sending. A lead in a language without templates (or none detected) is drafted in
+English; only a language switched off in Settings parks its leads. Leads parked under older
+rules are reopened with `docker compose exec api python -m app.cli reopen-markets`.
+
+Gmail's own limits apply to what a person sends from the account: Google Workspace allows
+2,000 messages a day per user (500 on a trial account) and a free Gmail account 500 a day.
+`GMAIL_DAILY_SEND_CAP` (default 400) caps the drafts the system creates per day, and the
+warm-up schedule in Settings keeps new sending low (5, 10, 20, 35, then 50 a day by week).
 
 Replies are read every five minutes from the `GMAIL_SENDER` inbox over IMAP (needs
 `GMAIL_APP_PASSWORD` and IMAP enabled in Gmail). Only replies to our own emails are taken;

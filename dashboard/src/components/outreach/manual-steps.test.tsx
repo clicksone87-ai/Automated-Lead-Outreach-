@@ -61,8 +61,10 @@ describe("ManualSteps", () => {
     fireEvent.change(input, { target: { value: "not a contact" } });
     expect(save).toBeDisabled();
     expect(screen.getByText(/Enter an email address or a link/)).toBeInTheDocument();
+    fireEvent.change(input, { target: { value: "https://bakery.com/contact" } });
+    expect(screen.getByRole("button", { name: /Save contact/ })).toBeEnabled();
     fireEvent.change(input, { target: { value: " owner@bakery.com " } });
-    fireEvent.click(save);
+    fireEvent.click(screen.getByRole("button", { name: /Send to Gmail draft/ }));
     expect(h.onContactFound).toHaveBeenCalledWith("owner@bakery.com");
     fireEvent.click(screen.getByRole("button", { name: /Not found: move to trash/ }));
     expect(h.onContactFailed).toHaveBeenCalledOnce();

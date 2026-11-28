@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, CircleDashed, ExternalLink, Loader2, PackageCheck, Search, Send, ThumbsDown, ThumbsUp, Trash2, TriangleAlert, X } from "lucide-react";
+import { Check, CircleDashed, ExternalLink, Loader2, Mail, PackageCheck, Search, Send, ThumbsDown, ThumbsUp, Trash2, TriangleAlert, X } from "lucide-react";
 import { useState } from "react";
 import { StatusPill } from "@/components/common/status-pill";
 import { Button } from "@/components/ui/button";
@@ -93,7 +93,8 @@ export function FindContact({ pending, onFound, onNotFound }: {
 }) {
   const [value, setValue] = useState("");
   const trimmed = value.trim();
-  const valid = /^[^\s@/]+@[^\s@/]+\.[^\s@/]+$/.test(trimmed) || /^https?:\/\/\S+$/i.test(trimmed);
+  const isEmail = /^[^\s@/]+@[^\s@/]+\.[^\s@/]+$/.test(trimmed);
+  const valid = isEmail || /^https?:\/\/\S+$/i.test(trimmed);
   return (
     <form
       className="grid gap-2"
@@ -103,7 +104,8 @@ export function FindContact({ pending, onFound, onNotFound }: {
       }}
     >
       <Label htmlFor="found-contact" className="text-sm text-muted-foreground">
-        Search for their email, website contact page or social profile, then paste it here.
+        Search for their email, website contact page or social profile, then paste it here. An
+        email puts the drafted email, with its files, in Gmail Drafts.
       </Label>
       <div className="flex flex-wrap gap-2">
         <Input
@@ -115,7 +117,15 @@ export function FindContact({ pending, onFound, onNotFound }: {
           aria-invalid={trimmed.length > 0 && !valid}
         />
         <Button type="submit" size="sm" className="h-9" disabled={pending || !valid}>
-          <Search className="size-4" aria-hidden /> Save contact
+          {isEmail ? (
+            <>
+              <Mail className="size-4" aria-hidden /> Send to Gmail draft
+            </>
+          ) : (
+            <>
+              <Search className="size-4" aria-hidden /> Save contact
+            </>
+          )}
         </Button>
         <Button type="button" variant="ghost" size="sm" className="h-9 text-muted-foreground hover:text-destructive" disabled={pending} onClick={onNotFound}>
           <Trash2 className="size-4" aria-hidden /> Not found: move to trash

@@ -33,7 +33,7 @@ from app.orchestrator import lanes
 from app.orchestrator.agents import AgentContext, AgentOutcome, register
 from app.policy.engine import PolicyEngine
 from app.services import attachments as attachment_policy
-from app.services import runtime_settings
+from app.services import auto_draft, runtime_settings
 from app.services.email_links import preview_id_for, preview_public_url, sender_props
 from app.services.manual_outreach import sync_queue
 from app.services.not_useful import NotUsefulReason
@@ -259,7 +259,11 @@ class ProposalAgent:
         # A top lead's fast-lane draft waits for a human while its heavy lane (audit, logos,
         # preview) is still due; the heavy lane redrafts it with those assets.
         heavy_due = await lanes.outstanding(s, lead, brief)
-        auto = rs.autonomy_stage >= 2 and email is not None and not heavy_due
+        approver = (
+            auto_draft.approver(rs, ctx.adapters.email)
+            if email is not None and not heavy_due
+            else None
+        )
         version = (
             int(
                 (
@@ -294,8 +298,8 @@ class ProposalAgent:
                 for c in draft.claims
             ],
             template_variant="proposal_v1",
-            approval_status=ApprovalStatus.APPROVED if auto else ApprovalStatus.PENDING,
-            approved_by="autonomy_stage_" + str(rs.autonomy_stage) if auto else None,
+            approval_status=ApprovalStatus.APPROVED if approver else ApprovalStatus.PENDING,
+            approved_by=approver,
             to_email=email,
             contact_id=contact.id,
             draft={
@@ -327,9 +331,12 @@ class ProposalAgent:
                 f"proposal v{version} drafted for a manual route ({contact.type}): a human sends it",
                 {"proposal_id": str(proposal.id)},
             )  # fmt: skip
-        if auto:
-            return AgentOutcome(True, LeadStatus.APPROVED, f"proposal v{version} auto-approved (stage {rs.autonomy_stage})",
-                                {"proposal_id": str(proposal.id)})  # fmt: skip
+        if approver:
+            return AgentOutcome(True, LeadStatus.APPROVED, f"proposal v{version} " + (
+                "goes to Gmail Drafts: a person presses Send there"
+                if approver == auto_draft.AUTO_DRAFT_BY
+                else f"auto-approved (stage {rs.autonomy_stage})"
+            ), {"proposal_id": str(proposal.id)})  # fmt: skip
         return AgentOutcome(
             False, LeadStatus.AWAITING_APPROVAL,
             f"proposal v{version} waiting for your approval "

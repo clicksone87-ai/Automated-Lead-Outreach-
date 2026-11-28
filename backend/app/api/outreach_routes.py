@@ -204,13 +204,16 @@ async def manual_outreach_contact_failed(
 async def manual_outreach_contact_found(
     item_id: uuid.UUID, body: ContactFoundIn, session: SessionDep
 ) -> dict[str, Any]:
-    """A person found a way to reach a lead that had none: an email address or a link."""
+    """A person found a way to reach a lead that had none: an email address or a link. An
+    email approves the drafted email for it, which is then queued for its Gmail draft."""
     try:
         result = _found(await manual.contact_found(session, item_id, body.value, body.done_by))
     except ManualOutreachError as exc:
         raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from exc
     await session.commit()
-    return result
+    handed_over = result["status"] == ManualOutreachStatus.DONE
+    queued = await enqueue_pipeline(result["lead_id"]) if handed_over else False
+    return {**result, "queued_for_gmail": queued}
 
 
 @router.post("/manual-outreach/{item_id}/prepare-assets", status_code=status.HTTP_202_ACCEPTED)

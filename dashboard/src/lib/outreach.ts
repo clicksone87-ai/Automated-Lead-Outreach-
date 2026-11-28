@@ -221,7 +221,7 @@ export function useManualOutreachSkip() {
 function useManualStep<V>(
   path: (vars: V) => string,
   body: (vars: V) => Record<string, unknown>,
-  success: string,
+  success: string | ((item: ManualOutreachItem & { queued_for_gmail?: boolean }) => string),
 ) {
   const done = useInvalidate([["manual-outreach"], ["overview"], ["leads"], ["trash"], ["completed"]]);
   return useMutation({
@@ -230,8 +230,8 @@ function useManualStep<V>(
         method: "POST",
         body: JSON.stringify({ done_by: "dashboard", ...body(vars) }),
       }),
-    onSuccess: () => {
-      toast.success(success);
+    onSuccess: (item) => {
+      toast.success(typeof success === "string" ? success : success(item));
       done();
     },
     onError: (e: Error) => toast.error("Could not update manual outreach", { description: e.message }),
@@ -254,7 +254,11 @@ export function useContactFound() {
   return useManualStep(
     ({ id }: { id: string; value: string }) => `/api/manual-outreach/${id}/contact-found`,
     ({ value }) => ({ value }),
-    "Contact saved. Send the message, then mark it as sent.",
+    // An email hands the lead to Gmail: the drafted email is approved for that address.
+    (item) =>
+      item.status === "done"
+        ? "Email saved. The drafted email is going to Gmail Drafts: send it from Gmail drafts."
+        : "Contact saved. Send the message, then mark it as sent.",
   );
 }
 

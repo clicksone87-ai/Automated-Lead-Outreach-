@@ -205,12 +205,18 @@ async def _clean_leads(dry_run: bool) -> dict[str, object]:
 
 
 async def _reopen_markets(dry_run: bool) -> dict[str, object]:
-    """Open leads parked under the old target-country rule and send them to the fast lane."""
+    """Open leads parked under the old target-country rule, or for a language without
+    templates (now drafted in English), and send them to the fast lane."""
     from app.orchestrator import lanes  # noqa: PLC0415
-    from app.services.reopen_markets import reopen_parked_markets  # noqa: PLC0415
+    from app.services.reopen_markets import (  # noqa: PLC0415
+        reopen_parked_languages,
+        reopen_parked_markets,
+    )
 
     async with session_scope() as session:
-        ids = await reopen_parked_markets(session, get_settings(), dry_run=dry_run)
+        by_country = await reopen_parked_markets(session, get_settings(), dry_run=dry_run)
+        by_language = await reopen_parked_languages(session, dry_run=dry_run)
+        ids = [*by_country, *by_language]
         countries = sorted(
             {
                 str(c)
@@ -220,7 +226,8 @@ async def _reopen_markets(dry_run: bool) -> dict[str, object]:
             }
         )
     queued = 0 if dry_run else await lanes.enqueue_fast(ids)
-    return {"dry_run": dry_run, "reopened": len(ids), "countries": countries, "queued": queued}
+    return {"dry_run": dry_run, "reopened_country": len(by_country),
+            "reopened_language": len(by_language), "countries": countries, "queued": queued}  # fmt: skip
 
 
 async def _reopen_no_contact(dry_run: bool) -> dict[str, object]:

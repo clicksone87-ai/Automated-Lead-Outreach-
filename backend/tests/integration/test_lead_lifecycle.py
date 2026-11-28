@@ -97,9 +97,21 @@ async def _find_item(lead_id: uuid.UUID) -> uuid.UUID:
         return item.id
 
 
-async def test_found_email_gets_a_gmail_link_and_sending_completes_the_lead() -> None:
+async def test_found_email_hands_the_drafted_email_to_gmail(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Saving an email approves the drafted email for that address and queues it for its
+    Gmail draft; the item leaves Manual outreach."""
+    from app.api import outreach_routes  # noqa: PLC0415
     from app.main import create_app  # noqa: PLC0415
 
+    queued: list[uuid.UUID] = []
+
+    async def fake_enqueue(lead_id: uuid.UUID) -> bool:
+        queued.append(lead_id)
+        return True
+
+    monkeypatch.setattr(outreach_routes, "enqueue_pipeline", fake_enqueue)
     lead_id = await _lead(services=["website"], status=LeadStatus.AWAITING_APPROVAL)
     item_id = await _find_item(lead_id)
     transport = httpx.ASGITransport(app=create_app())
@@ -111,9 +123,39 @@ async def test_found_email_gets_a_gmail_link_and_sending_completes_the_lead() ->
         )
         assert bad.status_code == 409
         found = (await client.post(f"/api/manual-outreach/{item_id}/contact-found",
-                                   json={"value": "hello@leedsjoinery.co.uk"})).json()  # fmt: skip
-        assert found["found_contact"] == "hello@leedsjoinery.co.uk"
-        assert found["step"] == "prepare_assets"
+                                   json={"value": "hello@leedsjoinery.co.uk", "done_by": "owner"})).json()  # fmt: skip
+        assert found["status"] == ManualOutreachStatus.DONE and found["queued_for_gmail"] is True
+        assert queued == [lead_id]
+        assert (await client.get("/api/manual-outreach")).json() == []
+    async with session_scope() as s:
+        email = (await s.execute(select(Contact).where(Contact.type == "email"))).scalar_one()
+        proposal = (await s.execute(select(Proposal))).scalar_one()
+        lead = await s.get(Lead, lead_id)
+    assert email.value == "hello@leedsjoinery.co.uk" and email.verification_status == "valid"
+    assert proposal.approval_status == ApprovalStatus.APPROVED and proposal.approved_by == "owner"
+    assert proposal.to_email == email.value and proposal.contact_id == email.id
+    assert lead is not None and lead.status == LeadStatus.APPROVED
+
+
+async def test_found_link_is_kept_for_sending_by_hand_and_completes_the_lead() -> None:
+    from app.main import create_app  # noqa: PLC0415
+    from app.services import manual_outreach  # noqa: PLC0415
+
+    link = "https://www.facebook.com/leedsjoinery"
+    lead_id = await _lead(services=["website"], status=LeadStatus.AWAITING_APPROVAL)
+    item_id = await _find_item(lead_id)
+    transport = httpx.ASGITransport(app=create_app())
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        found = (await client.post(f"/api/manual-outreach/{item_id}/contact-found",
+                                   json={"value": link})).json()  # fmt: skip
+        assert found["found_contact"] == link and found["step"] == "prepare_assets"
+        assert found["status"] == ManualOutreachStatus.PENDING and not found["queued_for_gmail"]
+        # A redraft only knows the original post link; the found contact is kept.
+        async with session_scope() as s:
+            await manual_outreach.sync_queue(s)
+        async with session_scope() as s:
+            item = await s.get(ManualOutreach, item_id)
+        assert item is not None and item.post_link == link
         sent = await client.post(
             f"/api/manual-outreach/{item_id}/mark-sent", json={"done_by": "owner"}
         )
@@ -126,12 +168,9 @@ async def test_found_email_gets_a_gmail_link_and_sending_completes_the_lead() ->
         [row] = done["items"]
         assert row["id"] == str(lead_id) and row["status"] == LeadStatus.SENT
         [history] = row["sent"]
-        assert history["kind"] == "manual" and history["to"] == "hello@leedsjoinery.co.uk"
+        assert history["kind"] == "manual" and history["to"] == link
         assert history["text"] == "Hi! We made drafts." and history["by"] == "owner"
         assert row["first_sent_at"] == history["sent_at"]
-    async with session_scope() as s:
-        email = (await s.execute(select(Contact).where(Contact.type == "email"))).scalar_one()
-        assert email.value == "hello@leedsjoinery.co.uk" and email.verification_status == "valid"
 
 
 async def test_gmail_sends_are_kept_in_the_completed_history() -> None:

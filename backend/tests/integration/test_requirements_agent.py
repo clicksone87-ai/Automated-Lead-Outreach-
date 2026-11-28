@@ -18,6 +18,7 @@ from app.db.models import Brief, Business, Cost, Evidence, Lead, LeadStatus, Sup
 from app.db.session import session_scope
 from app.orchestrator import runs
 from app.orchestrator.agents import AgentContext
+from app.services import runtime_settings
 
 pytestmark = [pytest.mark.db, pytest.mark.usefixtures("db")]
 
@@ -164,7 +165,8 @@ async def test_worldwide_markets_park_only_excluded_countries() -> None:
         assert row is not None and row.not_useful_reason == "excluded_market"
 
 
-async def test_unsupported_language_lead_parked_by_language() -> None:
+async def test_language_without_templates_is_drafted_in_english() -> None:
+    """Owner decision 2026-11-28: no lead is parked for a language we have no templates for."""
     async with session_scope() as s:
         lead = await _lead(
             s,
@@ -172,6 +174,26 @@ async def test_unsupported_language_lead_parked_by_language() -> None:
             text="Need a website for my business.",
             country="US",
             language="ja",
+        )
+    outcome = await _run(lead.id)
+    assert outcome.status != LeadStatus.PARKED_LANGUAGE, outcome.reason
+    async with session_scope() as s:
+        row = await s.get(Lead, lead.id)
+        brief = await s.get(Brief, lead.id)
+    assert row is not None and row.language == "en"
+    assert brief is not None
+    assert "language ja: drafts are written in English" in brief.data["assumptions"]
+
+
+async def test_language_switched_off_in_settings_is_parked() -> None:
+    async with session_scope() as s:
+        await runtime_settings.update(s, {"enabled_languages": ["en"]}, changed_by="test")
+        lead = await _lead(
+            s,
+            title="Webdesigner gesucht",
+            text="Wir brauchen eine neue Website für unser Geschäft.",
+            country="DE",
+            language="de",
         )
     outcome = await _run(lead.id)
     assert outcome.status == LeadStatus.PARKED_LANGUAGE

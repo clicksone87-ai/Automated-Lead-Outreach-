@@ -28,6 +28,7 @@ from app.services.dedup import BusinessCandidate, normalize_domain, resolve_busi
 from app.services.locale import timezone_for
 from app.services.not_useful import NotUsefulReason
 from app.services.not_useful_leads import stop
+from app.services.runtime_settings import SUPPORTED_LANGUAGES
 
 SYSTEM = (
     "You qualify inbound sales leads for a small agency that sells logo design, new websites, "
@@ -264,6 +265,11 @@ class RequirementsAgent:
         location = (llm.location if llm else None) or business.address
         tz = lead.timezone or timezone_for(country, " ".join(filter(None, [location, text])))
         assumptions = list(cls.assumptions)
+        if language not in SUPPORTED_LANGUAGES:
+            # No templates for it (or it could not be detected): the drafts are written in
+            # English rather than the lead being parked (owner decision 2026-11-28).
+            assumptions.append(f"language {language or 'unknown'}: drafts are written in English")
+            language = "en"
         if country == "US" and tz is None:
             tz = "America/New_York"
             assumptions.append("US state unknown: sending window assumes America/New_York")

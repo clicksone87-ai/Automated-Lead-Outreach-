@@ -103,7 +103,7 @@ export default function GmailOutboxPage() {
   return (
     <>
       <PageHeader
-        title="Ready in Gmail"
+        title="Gmail drafts"
         description={
           data
             ? `Track A: approved emails from ${data.sender || "your Gmail"}. ${MODE[data.mode] ?? ""} Press Send in Gmail, then Mark as sent here.`

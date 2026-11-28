@@ -86,7 +86,7 @@ endpoint names, environment variable **names** and usage caps only, never key va
 | GET | `/api/trash` | Deleted leads, removed for good after 15 days |
 | POST | `/api/leads/{lead_id}/trash` | Move a lead to the trash |
 | POST | `/api/trash/{lead_id}/restore` | Restore a lead from the trash |
-| POST | `/api/manual-outreach/{item_id}/contact-found` | Save a contact a person found |
+| POST | `/api/manual-outreach/{item_id}/contact-found` | Save a contact a person found; an email approves the drafted email and queues its Gmail draft |
 
 ### gallery
 

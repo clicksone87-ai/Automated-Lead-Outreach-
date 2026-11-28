@@ -48,6 +48,7 @@ type Runtime = {
   sending_languages: string[];
   target_countries: string[];
   active_industry: string;
+  gmail_auto_draft: boolean;
 };
 
 function Section({ id, title, description, children, action }: { id: string; title: string; description?: string; children: React.ReactNode; action?: React.ReactNode }) {
@@ -144,6 +145,22 @@ function SettingsView({ data }: { data: SettingsOut }) {
             ))}
           </div>
           <AutonomyControls />
+          <div className="mt-4 flex items-start gap-3 rounded-lg border p-3">
+            <Checkbox
+              id="gmail-auto-draft"
+              className="mt-0.5"
+              checked={rt.gmail_auto_draft}
+              disabled={save.isPending}
+              aria-describedby="gmail-auto-draft-hint"
+              onCheckedChange={(v) => commit({ gmail_auto_draft: v === true }, v === true ? "Gmail auto-draft on" : "Gmail auto-draft off")}
+            />
+            <div>
+              <Label htmlFor="gmail-auto-draft" className="cursor-pointer text-sm font-medium">Put emails straight into Gmail Drafts</Label>
+              <p id="gmail-auto-draft-hint" className="mt-0.5 text-xs text-muted-foreground">
+                Leads with a verified email skip the approval queue. You read each draft in Gmail and press Send there, so nothing leaves without you. Needs the Gmail App Password; until it is set, and when this is off, emails wait for approval here.
+              </p>
+            </div>
+          </div>
           {overview && (
             <div className="mt-4 grid gap-3 text-xs sm:grid-cols-3">
               <Metric label="Bounce rate (30d)" ok={overview.deliverability.bounce_rate < 0.03} value={`${(overview.deliverability.bounce_rate * 100).toFixed(1)}%`} target="< 3%" />
@@ -201,7 +218,7 @@ function SettingsView({ data }: { data: SettingsOut }) {
           )}
         </Section>
 
-        <Section id="languages" title="Languages" description="Leads in languages that aren't enabled are parked. Sending is allowed only for reviewed languages.">
+        <Section id="languages" title="Languages" description="Every language is on by default. Leads in a language you switch off are parked; languages without templates are drafted in English.">
           {langs.draft && (
             <>
               <div className="overflow-hidden rounded-lg border">

@@ -140,7 +140,9 @@ async def test_evidence_capture_is_idempotent(tmp_path: Path) -> None:
 async def test_runtime_settings_log_changes_and_protect_autonomy() -> None:
     async with session_scope() as s:
         rs = await runtime_settings.load(s)
-        assert rs.sending_languages == ["en"]
+        # Owner decision 2026-11-28: every draft language is on for processing and sending.
+        assert rs.sending_languages == list(runtime_settings.SUPPORTED_LANGUAGES)
+        assert rs.gmail_auto_draft is True
         assert set(rs.enabled_languages) == {
             "en",
             "de",

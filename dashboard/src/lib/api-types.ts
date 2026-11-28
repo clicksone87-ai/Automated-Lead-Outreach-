@@ -552,7 +552,8 @@ export interface paths {
         put?: never;
         /**
          * Manual Outreach Contact Found
-         * @description A person found a way to reach a lead that had none: an email address or a link.
+         * @description A person found a way to reach a lead that had none: an email address or a link. An
+         *     email approves the drafted email for it, which is then queued for its Gmail draft.
          */
         post: operations["manual_outreach_contact_found_api_manual_outreach__item_id__contact_found_post"];
         delete?: never;
