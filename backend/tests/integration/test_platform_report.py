@@ -14,7 +14,10 @@ from app.services.platforms import platform_report
 pytestmark = [pytest.mark.db, pytest.mark.usefixtures("db")]
 
 
-def _lead(source: str, score: int | None, *, age: timedelta = timedelta(hours=1)) -> Lead:
+def _lead(source: str, score: int | None, *, age: timedelta | None = None) -> Lead:
+    if age is None:  # an hour old, but never yesterday: the daily counts are by calendar day
+        now = datetime.now(UTC)
+        age = min(timedelta(hours=1), now - now.replace(hour=0, minute=0, second=0, microsecond=0))
     return Lead(
         source=source,
         source_url=f"https://example.com/{uuid.uuid4().hex}",
