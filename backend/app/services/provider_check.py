@@ -219,10 +219,8 @@ async def check_all(  # noqa: PLR0915 - one small closure per provider
         except Exception as exc:
             msg = str(exc).replace(chr(10), " ")[:160]
             out.append(CheckResult(name, True, "failed", f"{type(exc).__name__}: {msg}"))
-    for name in ("openai", "brave", "places", "resend", "reddit", "x", "meta",
-                 "opencorporates"):  # fmt: skip
-        s = st[name]
-        out.append(CheckResult(name, s.has_keys, s.state, s.note or "not called"))
+    s = st["resend"]  # paid plan, kept for a later own domain: reported, never called
+    out.append(CheckResult("resend", s.has_keys, s.state, s.note or "not called"))
     return out
 
 

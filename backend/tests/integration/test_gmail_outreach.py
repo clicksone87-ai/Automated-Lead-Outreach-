@@ -72,6 +72,12 @@ class FakeImap:
             b'(\\HasNoChildren \\Drafts) "/" "[Google Mail]/Drafts"',
         ]
 
+    def select(self, folder: str, readonly: bool = False) -> tuple[str, list[bytes]]:
+        return "OK", [b"0"]
+
+    def search(self, charset: Any, *criteria: str) -> tuple[str, list[bytes]]:
+        return "OK", [b""]  # nothing saved earlier
+
     def append(self, folder: str, flags: str, date: Any, raw: bytes) -> tuple[str, list[bytes]]:
         self.appended.append((folder, flags, raw))
         return "OK", [b"[APPENDUID 1 7] (Success)"]
@@ -469,11 +475,11 @@ class TrashingImap(FakeImap):
 
     trashed: list[tuple[str, str]] = []
 
-    def select(self, folder: str) -> tuple[str, list[bytes]]:
+    def select(self, folder: str, readonly: bool = False) -> tuple[str, list[bytes]]:
         return "OK", [b"1"]
 
     def search(self, charset: Any, *criteria: str) -> tuple[str, list[bytes]]:
-        return "OK", [b"3"]
+        return "OK", [b"" if TrashingImap.trashed else b"3"]  # gone from Drafts once trashed
 
     def store(self, number: bytes, command: str, flags: str) -> tuple[str, list[bytes]]:
         TrashingImap.trashed.append((command, flags))
@@ -497,6 +503,7 @@ async def test_a_draft_signed_with_an_invented_name_is_replaced(tmp_path: Path) 
         counts = await fix_signatures(s, settings, adapters)
     assert counts == {"proposals": 1, "gmail_drafts_replaced": 1, "gmail_drafts_left": 0}
     assert TrashingImap.trashed == [("+X-GM-LABELS", r"\Trash")]  # recoverable, not deleted
+    assert sum(len(i.appended) for i in FakeImap.instances) >= 1  # the corrected draft was saved
     async with session_scope() as s:
         p = (await s.execute(select(Proposal).where(Proposal.lead_id == lead_id))).scalar_one()
         m = (await s.execute(select(Message))).scalar_one()

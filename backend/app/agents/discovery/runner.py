@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 import uuid
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from sqlalchemy import select
@@ -41,6 +41,12 @@ class SourceRunResult:
     items_seen: int = 0
     lead_ids: list[uuid.UUID] | None = None
     error: str | None = None
+
+
+def is_due(row: Source, now: datetime) -> bool:
+    if row.last_run_at is None:
+        return True
+    return row.last_run_at + timedelta(minutes=row.schedule_minutes) <= now
 
 
 async def ensure_source_rows(session: AsyncSession, settings: Settings) -> None:

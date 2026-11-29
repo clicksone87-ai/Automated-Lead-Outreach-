@@ -14,14 +14,16 @@ import contextlib
 import logging
 import signal
 import uuid
+from datetime import UTC, datetime
 from typing import Any, ClassVar
 
 import httpx
 from arq import Retry, Worker, cron
 
 from app.adapters.registry import get_adapters
-from app.agents.discovery.runner import run_source
+from app.agents.discovery.runner import is_due, run_source
 from app.config import get_settings, log_missing_integrations
+from app.db.models import Source
 from app.db.session import session_scope
 from app.logging_setup import configure_logging
 from app.orchestrator import lanes
@@ -79,6 +81,9 @@ async def run_heavy(ctx: dict[str, Any], lead_id: str) -> dict[str, Any]:
 
 async def run_source_job(ctx: dict[str, Any], key: str, force: bool = False) -> dict[str, Any]:
     async with session_scope() as session:
+        row = await session.get(Source, key)
+        if not force and row is not None and not is_due(row, datetime.now(UTC)):
+            return {"source": key, "status": "not_due", "items": 0, "leads": 0}
         result = await run_source(session, get_adapters(), get_settings(), key, force=force)
     await lanes.enqueue_fast(result.lead_ids or [])
     return {

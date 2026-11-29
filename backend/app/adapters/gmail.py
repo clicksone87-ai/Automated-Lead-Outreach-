@@ -64,17 +64,30 @@ def draft_url(sender: str, message_id: str) -> str:
     return f"{base}#search/{quote(query, safe='')}"
 
 
-def _drafts_folder(imap: Any) -> str:
-    """The mailbox flagged \\Drafts (its name is localised: [Gmail]/Drafts, [Google Mail]/…)."""
+def _special_folder(imap: Any, flag: str, default: str) -> str:
+    """The mailbox carrying a special-use flag (names are localised, the flag is not)."""
     typ, lines = imap.list()
     if typ == "OK":
         for raw in lines or []:
             line = raw.decode() if isinstance(raw, bytes) else str(raw)
-            if "\\Drafts" in line:
+            if flag in line:
                 m = re.search(r'"([^"]+)"\s*$', line) or re.search(r"(\S+)\s*$", line)
                 if m:
                     return m.group(1)
-    return "[Gmail]/Drafts"
+    return default
+
+
+def _drafts_folder(imap: Any) -> str:
+    """The mailbox flagged \\Drafts (its name is localised: [Gmail]/Drafts, [Google Mail]/…)."""
+    return _special_folder(imap, "\\Drafts", "[Gmail]/Drafts")
+
+
+def _holds(imap: Any, folder: str, message_id: str) -> bool:
+    typ, _ = imap.select(f'"{folder}"', readonly=True)
+    if typ != "OK":
+        return False
+    typ, data = imap.search(None, "HEADER", "Message-ID", f'"{message_id}"')
+    return typ == "OK" and bool(data and data[0])
 
 
 class GmailEmail:
@@ -121,11 +134,16 @@ class GmailEmail:
         domain = self.sender.rsplit("@", 1)[-1] or "gmail.com"
         return f"<{digest}@{domain}>"
 
-    def _append_draft(self, raw: bytes) -> None:
+    def _append_draft(self, raw: bytes, message_id: str) -> None:
         imap = self._imap_factory(*self._imap)
         try:
             imap.login(self.sender, self._password)
             folder = _drafts_folder(imap)
+            # The connection can drop after Gmail stored the draft but before it said so. The
+            # retry carries the same Message-ID, so it finds that draft and adds nothing.
+            sent = _special_folder(imap, "\\Sent", "[Gmail]/Sent Mail")
+            if _holds(imap, folder, message_id) or _holds(imap, sent, message_id):
+                return
             typ, data = imap.append(
                 f'"{folder}"', "(\\Draft)", imaplib.Time2Internaldate(time.time()), raw
             )
@@ -199,7 +217,7 @@ class GmailEmail:
         mid = self.message_id(email.idempotency_key)
         msg = build_mime(email, mid)
         if self.hands_off:
-            await asyncio.to_thread(self._append_draft, msg.as_bytes())
+            await asyncio.to_thread(self._append_draft, msg.as_bytes(), mid)
         else:
             await asyncio.to_thread(self._send, msg)
         return mid

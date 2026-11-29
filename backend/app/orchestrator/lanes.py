@@ -822,6 +822,53 @@ async def held_for_sender(session: AsyncSession, *, limit: int = 50) -> list[uui
     return list(rows.scalars())
 
 
+async def approved_without_draft(
+    session: AsyncSession, *, now: datetime | None = None, limit: int = 50
+) -> list[uuid.UUID]:
+    """Approved emails that never reached Gmail (saving or sending failed, or a send limit put
+    them off). Same pace and attempt limit as drafting; a sender hold is handled separately."""
+    from app.config import SENDER_HOLD  # noqa: PLC0415
+
+    now = now or datetime.now(UTC)
+    latest_version = (
+        select(func.max(Proposal.version))
+        .where(Proposal.lead_id == Lead.id)
+        .correlate(Lead)
+        .scalar_subquery()
+    )
+    outreach_runs = select(AgentRun.id).where(
+        AgentRun.lead_id == Lead.id, AgentRun.agent == "outreach"
+    )
+    failures = (
+        select(func.count())
+        .where(
+            AgentRun.lead_id == Lead.id,
+            AgentRun.agent == "outreach",
+            AgentRun.status == RunStatus.FAILED,
+        )
+        .scalar_subquery()
+    )
+    rows = (
+        await session.execute(
+            select(Lead.id, Lead.lane_timings)
+            .join(Proposal, Proposal.lead_id == Lead.id)
+            .where(
+                Lead.status == LeadStatus.APPROVED,
+                or_(Lead.status_reason.is_(None), Lead.status_reason != SENDER_HOLD),
+                Proposal.version == latest_version,
+                Proposal.approval_status == ApprovalStatus.APPROVED,
+                Proposal.to_email.is_not(None),
+                ~select(Message.id).where(Message.proposal_id == Proposal.id).exists(),
+                ~outreach_runs.where(AgentRun.started_at >= now - DRAFT_RETRY).exists(),
+                failures < DRAFT_MAX_ATTEMPTS,
+            )
+            .order_by(Lead.updated_at)
+            .limit(limit * 3)
+        )
+    ).all()
+    return [lid for lid, timings in rows if not _lane_busy(timings, now)][:limit]
+
+
 async def enqueue_drafts(lead_ids: Sequence[uuid.UUID]) -> int:
     """Resume each lead (fast steps only; finished ones are skipped, so it goes on to the
     proposal). Heavy work never runs inline here."""

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from typing import Any, ClassVar
 
 from arq import cron
@@ -11,7 +11,7 @@ from sqlalchemy import select
 
 from app.adapters.base import AdapterUnavailableError
 from app.adapters.registry import get_adapters
-from app.agents.discovery.runner import ensure_source_rows
+from app.agents.discovery.runner import ensure_source_rows, is_due
 from app.agents.discovery.sources import SOURCES
 from app.config import get_settings, sender_placeholders
 from app.db.models import Source
@@ -53,13 +53,11 @@ async def tick_sources(ctx: dict[str, Any]) -> int:
             )
         ).scalars()
         for row in rows:
-            due = (
-                row.last_run_at is None
-                or row.last_run_at + timedelta(minutes=row.schedule_minutes) <= now
-            )
-            if not due:
+            if not is_due(row, now):
                 continue
-            slot = now.strftime("%Y%m%d%H%M")
+            # The slot names the run that is owed, not the current minute: while that run is
+            # still waiting in a slow queue, later ticks add no copy of it.
+            slot = row.last_run_at.strftime("%Y%m%d%H%M%S") if row.last_run_at else "first"
             if await enqueue_source(row.key, slot):
                 queued += 1
     return queued
@@ -88,9 +86,10 @@ async def fast_sweep(ctx: dict[str, Any]) -> int:
 
 async def draft_sweep(ctx: dict[str, Any]) -> int:
     """Resume reachable leads with a known need that stopped before their draft, approved
-    emails that were held because the sender identity was still a placeholder, and emails
-    still waiting for approval that now go straight to Gmail Drafts. Compose links made before
-    the App Password was set become real Gmail drafts with their files."""
+    emails that never reached Gmail (a dropped connection, a send limit, or a sender identity
+    that was still a placeholder), and emails still waiting for approval that now go straight
+    to Gmail Drafts. Compose links made before the App Password was set become real Gmail
+    drafts with their files."""
     adapters = get_adapters()
     async with session_scope() as session:
         await sending.upgrade_compose_links(session, get_settings(), adapters)
@@ -99,6 +98,7 @@ async def draft_sweep(ctx: dict[str, Any]) -> int:
         rs = await runtime_settings.load(session)
         due += [lid for lid in await auto_draft.approve_pending(session, rs, adapters.email)
                 if lid not in due]  # fmt: skip
+        due += [lid for lid in await lanes.approved_without_draft(session) if lid not in due]
         if not sender_placeholders(get_settings()):
             due += [lid for lid in await lanes.held_for_sender(session) if lid not in due]
     return await lanes.enqueue_drafts(due)
