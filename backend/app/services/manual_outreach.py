@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import re
 import uuid
+from collections import defaultdict
 from collections.abc import Iterable
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -23,6 +24,7 @@ from urllib.parse import urlsplit
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import load_only
 
 from app.adapters.gmail import compose_url
 from app.config import get_settings
@@ -167,8 +169,43 @@ async def _latest_proposal(session: AsyncSession, lead_id: uuid.UUID) -> Proposa
     ).scalar_one_or_none()
 
 
-async def _progress(
-    session: AsyncSession, lead: Lead, requested: dict[str, Any] | None
+Run = tuple[str, str, datetime]  # agent, status, started_at
+
+
+async def _latest_proposals(
+    session: AsyncSession, lead_ids: list[uuid.UUID]
+) -> dict[uuid.UUID, Proposal]:
+    """`_latest_proposal` for many leads in one query, without the large HTML bodies."""
+    rows = await session.execute(
+        select(Proposal)
+        .options(
+            load_only(Proposal.lead_id, Proposal.subject, Proposal.body_text, Proposal.attachments)
+        )
+        .where(
+            Proposal.lead_id.in_(lead_ids), Proposal.approval_status != ApprovalStatus.SUPERSEDED
+        )
+        .order_by(Proposal.lead_id, Proposal.version.desc())
+        .distinct(Proposal.lead_id)
+    )
+    return {p.lead_id: p for p in rows.scalars()}
+
+
+async def _runs(session: AsyncSession, lead_ids: list[uuid.UUID]) -> dict[uuid.UUID, list[Run]]:
+    """The agent runs of many leads, oldest first."""
+    rows = await session.execute(
+        select(AgentRun.lead_id, AgentRun.agent, AgentRun.status, AgentRun.started_at)
+        .where(AgentRun.lead_id.in_(lead_ids), AgentRun.started_at.is_not(None))
+        .order_by(AgentRun.started_at)
+    )
+    found: dict[uuid.UUID, list[Run]] = defaultdict(list)
+    for lead_id, agent, status, started in rows.tuples():
+        if lead_id is not None and started is not None:
+            found[lead_id].append((agent, status, started))
+    return found
+
+
+def _progress(
+    lead: Lead, requested: dict[str, Any] | None, runs: list[Run]
 ) -> dict[str, Any] | None:
     """Where the requested assets are: the heavy job's state plus each of its steps since the
     request (the final step is the message redrafted with the assets)."""
@@ -178,19 +215,11 @@ async def _progress(
         since = datetime.fromisoformat(str(requested.get("at")))
     except ValueError:
         since = datetime.min.replace(tzinfo=UTC)
+    if since.tzinfo is None:
+        since = since.replace(tzinfo=UTC)
     steps = [*requested.get("steps", []), "proposal"]
-    runs = (
-        await session.execute(
-            select(AgentRun.agent, AgentRun.status)
-            .where(
-                AgentRun.lead_id == lead.id,
-                AgentRun.agent.in_(steps),
-                AgentRun.started_at >= since,
-            )
-            .order_by(AgentRun.started_at)
-        )
-    ).tuples()
-    latest: dict[str, str] = dict(runs.all())  # ordered by start: the last run wins
+    # ordered by start: the last run wins
+    latest = {agent: status for agent, status, started in runs if started >= since}
     heavy = lanes.state(lead)
     return {
         "status": heavy.get("status") or "queued",
@@ -225,12 +254,15 @@ def _next_step(item: ManualOutreach, progress: dict[str, Any] | None) -> str:
     return "prepare_assets"
 
 
-async def _item_out(
-    session: AsyncSession, item: ManualOutreach, lead: Lead, business: Business | None
+def _item_out(
+    item: ManualOutreach,
+    lead: Lead,
+    business: Business | None,
+    proposal: Proposal | None,
+    runs: list[Run],
 ) -> dict[str, object]:
     drafts = item.drafts if isinstance(item.drafts, dict) else {}
-    proposal = await _latest_proposal(session, lead.id)
-    progress = await _progress(session, lead, item.assets_requested)
+    progress = _progress(lead, item.assets_requested, runs)
     services = list(lead.service_needed or [])
     found = item.post_link if item.channel == FIND_CONTACT and item.contact_confirmed_at else None
     found_email = found if found and "@" in found and "/" not in found else None
@@ -277,6 +309,14 @@ async def _item_out(
     }
 
 
+async def _one(
+    session: AsyncSession, item: ManualOutreach, lead: Lead, business: Business | None
+) -> dict[str, object]:
+    proposal = await _latest_proposal(session, lead.id)
+    runs = (await _runs(session, [lead.id])).get(lead.id, [])
+    return _item_out(item, lead, business, proposal, runs)
+
+
 async def list_queue(session: AsyncSession, status: str = "pending") -> list[dict[str, object]]:
     if status not in {"pending", "done", "skipped"}:
         raise ValueError("invalid status")
@@ -289,7 +329,12 @@ async def list_queue(session: AsyncSession, status: str = "pending") -> list[dic
             .order_by(ManualOutreach.created_at.asc())
         )
     ).all()
-    return [await _item_out(session, item, lead, business) for item, lead, business in rows]
+    proposals = await _latest_proposals(session, [lead.id for _, lead, _ in rows])
+    runs = await _runs(session, [lead.id for item, lead, _ in rows if item.assets_requested])
+    return [
+        _item_out(item, lead, business, proposals.get(lead.id), runs.get(lead.id, []))
+        for item, lead, business in rows
+    ]
 
 
 async def _load(
@@ -331,7 +376,7 @@ async def set_status(
     )
     item.done_by = done_by
     await session.flush()
-    return await _item_out(session, item, lead, business)
+    return await _one(session, item, lead, business)
 
 
 async def confirm_contact(
@@ -348,7 +393,7 @@ async def confirm_contact(
         await activity.emit(session, "manual_contact_confirmed",
                             f"Contact route confirmed on {item.channel} ({by})", lead_id=lead.id)  # fmt: skip
     await session.flush()
-    return await _item_out(session, item, lead, business)
+    return await _one(session, item, lead, business)
 
 
 async def contact_failed(
@@ -365,7 +410,7 @@ async def contact_failed(
         else f"{item.channel} route did not work"
     )  # fmt: skip
     await trash.trash(session, lead, by=by, reason=what)
-    return await _item_out(session, item, lead, business)
+    return await _one(session, item, lead, business)
 
 
 async def contact_found(
@@ -392,9 +437,9 @@ async def contact_found(
     proposal = await _latest_proposal(session, lead.id)
     if is_email and proposal is None:
         raise ManualOutreachError("the email for this lead is not drafted yet")
-    if is_email and _next_step(item, await _progress(session, lead, item.assets_requested)) == (
-        "preparing_assets"
-    ):
+    runs = (await _runs(session, [lead.id])).get(lead.id, [])
+    progress = _progress(lead, item.assets_requested, runs)
+    if is_email and _next_step(item, progress) == "preparing_assets":
         # The redraft with the assets would replace the approved email without its address.
         raise ManualOutreachError("the assets are still being made: try again when they are ready")
     now = datetime.now(UTC)
@@ -434,7 +479,7 @@ async def contact_found(
         )
         item.status, item.done_at, item.done_by = ManualOutreachStatus.DONE, now, by
     await session.flush()
-    return await _item_out(session, item, lead, business)
+    return await _one(session, item, lead, business)
 
 
 async def prepare_assets(
@@ -468,7 +513,7 @@ async def prepare_assets(
                         f"Assets requested for manual outreach: {', '.join(chosen)} ({by})",
                         lead_id=lead.id)  # fmt: skip
     await session.flush()
-    return await _item_out(session, item, lead, business)
+    return await _one(session, item, lead, business)
 
 
 BACKFILL_IN_FLIGHT = 2  # heavy jobs queued at once: real requests never wait behind many
@@ -565,4 +610,4 @@ async def mark_sent(session: AsyncSession, item_id: uuid.UUID, by: str) -> dict[
     await activity.emit(session, "manual_sent", f"Message sent by hand on {item.channel} "
                         f"(marked by {by})", lead_id=lead.id, agent="outreach")  # fmt: skip
     await session.flush()
-    return await _item_out(session, item, lead, business)
+    return await _one(session, item, lead, business)
