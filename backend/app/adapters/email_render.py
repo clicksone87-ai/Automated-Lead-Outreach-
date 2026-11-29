@@ -66,10 +66,14 @@ class ReactEmailRenderer:
             stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
         )  # fmt: skip
-        out, err = await asyncio.wait_for(
-            proc.communicate(json.dumps({"template": template, "props": props}).encode()),
-            timeout=60,
-        )
+        try:
+            out, err = await asyncio.wait_for(
+                proc.communicate(json.dumps({"template": template, "props": props}).encode()),
+                timeout=60,
+            )
+        finally:
+            if proc.returncode is None:  # timed out or cancelled: do not leave node running
+                proc.kill()
         if proc.returncode != 0:
             raise RenderError(f"render failed: {err.decode(errors='replace')[-600:]}")
         data = json.loads(out)

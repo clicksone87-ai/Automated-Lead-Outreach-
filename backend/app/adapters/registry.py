@@ -214,7 +214,8 @@ def build_adapters(s: Settings) -> Adapters:
         serper=serper,
         renderer=FixtureRenderer()
         if s.mocks_allowed
-        else ReactEmailRenderer(s.email_templates_dir, s.data_dir / "email-renderer"),
+        # beside the site builder: node_modules on a Windows bind mount make a render take ~10 s
+        else ReactEmailRenderer(s.email_templates_dir, s.site_builder_root / "email-renderer"),
         mocks_in_use=mocks,
     )
     if mocks:
