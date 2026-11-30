@@ -29,7 +29,7 @@ from zoneinfo import ZoneInfo
 import httpx
 from sqlalchemy import func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import DataError, IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.adapters.opendata import FoundBusiness, OpenDataError, Overpass, WebsiteStatus
@@ -336,7 +336,7 @@ async def store_city(
                 stored = await store_one(
                     session, settings, f, industry=industry_for(f.category), now=now
                 )
-        except IntegrityError as exc:
+        except (IntegrityError, DataError) as exc:
             counts["errors"] += 1
             logger.warning(
                 "osm sweep: skipped %s (%s): %s", f.name, f.source_id, str(exc.orig)[:160]

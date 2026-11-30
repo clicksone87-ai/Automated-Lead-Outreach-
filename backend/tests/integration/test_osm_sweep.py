@@ -6,7 +6,9 @@ the ingest path (within the daily cap), the site-health hand-off and the API. No
 from __future__ import annotations
 
 import io
+import uuid
 import zipfile
+from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -401,6 +403,31 @@ async def test_name_only_match_keeps_its_own_website_and_city_is_not_lost() -> N
         rows = {r.osm_id: r for r in (await s.execute(select(Business))).scalars()}
     assert rows[10].domain is None  # the other place did not get this website
     assert rows[11].domain == "pizzaroma2.it"
+
+
+async def test_a_record_too_long_to_store_does_not_cost_the_city(tmp_path: Path) -> None:
+    """Live sweep bug (Luanda): one element listed four phone numbers, they were run together
+    past the 50-character column, and the error failed the whole city."""
+    settings = _settings(tmp_path)
+    found = Overpass(["https://x.test"]).parse_sweep(
+        {"elements": [
+            _el(20, "Loja Quatro", shop="hardware",
+                phone="+244 923 456 789;+244 912 345 678;+244 222 333 444;+244 933 111 222"),
+            _el(21, "Talho Novo", shop="butcher", phone="+244 923 000 001"),
+            _el(22, "Padaria Boa", shop="bakery", phone="+244 923 000 002"),
+        ]}, "AO", "Luanda",
+    )  # fmt: skip
+    found[1] = replace(found[1], source="s" * 60)  # any other value too long for its column
+    claim = osm_sweep._Claim(uuid.uuid4(), MONDAY.date(), "AO", "Luanda", -8.8, 13.2, 1)
+    async with session_scope() as s:
+        counts, _ = await osm_sweep.store_city(
+            s, settings, build_adapters(settings), claim, found,
+            now=MONDAY, mirror=MAIN, elements=3,
+        )  # fmt: skip
+    assert counts["errors"] == 1 and counts["created"] == 2
+    async with session_scope() as s:
+        phones = {b.osm_id: b.phone for b in (await s.execute(select(Business))).scalars()}
+    assert phones == {20: "+244923456789", 22: "+244923000002"}
 
 
 def test_sweep_day_starts_at_7am_pakistan_time() -> None:

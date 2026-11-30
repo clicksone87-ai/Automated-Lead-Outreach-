@@ -52,6 +52,10 @@ def test_normalize_domain(raw: str | None, expected: str | None) -> None:
 def test_normalize_phone() -> None:
     assert normalize_phone("+44 (0)20 7946 0018") == "+4402079460018"
     assert normalize_phone("123") is None
+    many = "+244 923 456 789;+244 912 345 678;+244 222 333 444;+244 933 111 222"
+    assert normalize_phone(many) == "+244923456789"
+    assert normalize_phone("12; +244 923 456 789") == "+244923456789"
+    assert normalize_phone("+244923456789+244912345678+244222333444") is None
 
 
 def test_country_signals() -> None:

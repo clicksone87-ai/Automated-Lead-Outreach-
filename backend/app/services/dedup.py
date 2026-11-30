@@ -157,10 +157,13 @@ def normalize_domain(url_or_host: str | None) -> str | None:
 
 
 def normalize_phone(phone: str | None) -> str | None:
-    if not phone:
-        return None
-    digits = re.sub(r"[^\d+]", "", phone)
-    return digits if len(digits.lstrip("+")) >= 7 else None
+    """The first number of a field; OpenStreetMap lists several separated by ";" or ","."""
+    for part in re.split(r"[;,]", phone or ""):
+        digits = re.sub(r"[^\d+]", "", part)
+        # E.164 allows 15 digits; longer is several numbers run together, not one.
+        if 7 <= len(digits.lstrip("+")) <= 20:
+            return digits
+    return None
 
 
 @dataclass(slots=True)
