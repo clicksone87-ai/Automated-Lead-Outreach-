@@ -205,7 +205,7 @@ class Business(Base):
     timezone: Mapped[str | None] = mapped_column(String(64))
     industry: Mapped[str | None] = mapped_column(String(100), index=True)
     address: Mapped[str | None] = mapped_column(Text)
-    phone: Mapped[str | None] = mapped_column(String(50))
+    phone: Mapped[str | None] = mapped_column(String(50), index=True)
     has_website: Mapped[bool | None] = mapped_column(Boolean)
     # broken/outdated-site trigger: ok | broken | outdated | unreachable | none
     site_status: Mapped[str | None] = mapped_column(String(20))
@@ -352,7 +352,10 @@ class Contact(Base):
 
     business: Mapped[Business] = relationship(back_populates="contacts")
 
-    __table_args__ = (UniqueConstraint("business_id", "type", "value", name="uq_contact"),)
+    __table_args__ = (
+        UniqueConstraint("business_id", "type", "value", name="uq_contact"),
+        Index("ix_contacts_value_lower", text("lower(value)")),
+    )
 
 
 class Audit(Base):
