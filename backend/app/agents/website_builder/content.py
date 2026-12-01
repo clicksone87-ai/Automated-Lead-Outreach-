@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from typing import Any, Literal, Self
 from urllib.parse import urljoin, urlsplit
@@ -15,6 +16,8 @@ from urllib.parse import urljoin, urlsplit
 import phonenumbers
 from bs4 import BeautifulSoup, Tag
 from pydantic import BaseModel, Field
+
+from app.agents.trades import BROAD, trade_of
 
 Variant = Literal["classic", "bold", "minimal"]
 VARIANTS: tuple[Variant, ...] = ("classic", "bold", "minimal")
@@ -94,7 +97,8 @@ class SiteFacts:
 def copy_task(f: SiteFacts) -> str:
     return (
         f"Write the website copy for this business, in language '{f.language}'.\n"
-        f"Business name: {f.name}\nTrade: {f.trade}\nTown/city: {f.city or 'unknown'}\n"
+        f"Business name: {f.name}\nTrade: {trade_label(f.trade, f.name) or 'see the DATA block'}\n"
+        f"Town/city: {f.city or 'unknown'}\n"
         f"Country: {f.country or 'unknown'}\n"
         f"Services the business needs us for: {', '.join(f.services_hint) or 'a website'}\n"
         "The text of their current website (if any) is in the DATA block — take services, "
@@ -153,13 +157,42 @@ _UTILITY = re.compile(
 )
 
 
-def trade_label(trade: str) -> str:
-    """'home_services' (an internal industry key) → a human trade word for the page."""
-    if "_" in trade:
-        from app.agents.discovery.base import industry_keywords  # noqa: PLC0415
-
-        trade = industry_keywords(trade)[0]
+def trade_label(trade: str, name: str = "", words: Iterable[str] = ()) -> str:
+    """A human trade word for the page. An internal category key ('home_services') is resolved
+    from the business's own name and copy, never guessed from the category alone."""
+    if "_" in trade or trade in BROAD:
+        return trade_of(name, trade, words).noun
     return trade[:1].upper() + trade[1:]
+
+
+# English street words end the line ("Vegal Crescent", but not "St Albans"); Germanic ones are
+# suffixes ("Hauptstraße"); Romance ones open it ("Rue de Rivoli").
+_STREET = re.compile(
+    r"\b(road|rd|street|st|avenue|ave|lane|ln|crescent|drive|dr|close|way|place|court|"
+    r"terrace|grove|row|square|parade|boulevard|blvd|highway|hwy)\.?$"
+    r"|(stra(ss|ß)e|str\.|weg|platz|gasse|straat|laan|plein)\b"
+    r"|^(rue|avenue|avenida|calle|carrer|via|viale|boulevard|chemin|rua)\b"
+    # building and unit lines: "Silverstream House", "The Old Rectory", "C/O ..."
+    r"|\b(house|cottage|rectory|farm|barn|lodge|studios?|centre|center|building|tower|unit|"
+    r"suite|floor|chambers|mews|works|c/o)\b",
+    re.I,
+)
+_POSTCODE = re.compile(r"^[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}$|^\d{4,6}$|^[A-Z]{2}\s?\d{4,6}$", re.I)
+
+
+def town_of(*places: str) -> str:
+    """The town from a location or postal address: '43 Vegal Crescent, Halifax, HX3 5PA'
+    → 'Halifax'. Street lines, postcodes and numbers are skipped; '' when none is left."""
+    for place in places:
+        for part in (p.strip() for p in (place or "").split(",")):
+            if (
+                part
+                and not any(ch.isdigit() for ch in part)
+                and not _STREET.search(part)
+                and not _POSTCODE.match(part)
+            ):
+                return part
+    return ""
 
 
 def sections_for(slug: str) -> list[str]:
@@ -213,7 +246,9 @@ def build_content(
         "mode": mode,
         "business": {
             "name": facts.name,
-            "trade": trade_label(facts.trade),
+            "trade": trade_label(
+                facts.trade, facts.name, [copy.headline, *(s.title for s in copy.services)]
+            ),
             "phone": facts.phone,
             "email": facts.email,
             "address": facts.address,

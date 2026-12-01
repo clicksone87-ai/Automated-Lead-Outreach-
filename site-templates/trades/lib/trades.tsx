@@ -4,6 +4,8 @@ const ICONS: { match: RegExp; paths: string[] }[] = [
     paths: ["M12 3c3 4 5 6.5 5 9a5 5 0 0 1-10 0c0-2.5 2-5 5-9Z", "M10 13.5a2 2 0 0 0 2 2"] },
   { match: /electr|elektr|élect|elettric|eletric|sähk|electric|ηλεκτρ|villanyszer/i,
     paths: ["M13 2 4.5 13.5H12L11 22l8.5-11.5H12L13 2Z"] },
+  { match: /fenc|zaun|clôtur|clotur|vallad|recinz|hekwerk|staket|gjerde|φράχ|kerítés/i,
+    paths: ["M4 20V8l1.5-2.5L7 8v12", "M10.5 20V8L12 5.5 13.5 8v12", "M17 20V8l1.5-2.5L20 8v12", "M2 11h20M2 16h20"] },
   { match: /roof|dach|couvr|tetto|telhad|dak|tak|katt|dekar|pokryw|acoperi|στέγ|tetőfed|tejad/i,
     paths: ["M3 11.5 12 4l9 7.5", "M5.5 9.5V20h13V9.5", "M10 20v-5h4v5"] },
   { match: /paint|maler|peint|pint|schilder|malarz|maal|malíř|zugrav|βαφ|festő/i,

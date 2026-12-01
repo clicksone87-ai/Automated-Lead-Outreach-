@@ -15,6 +15,7 @@ from app.agents.website_builder.content import (
     nav_pages,
     pick_variant,
     sections_for,
+    town_of,
     trade_label,
 )
 
@@ -107,5 +108,22 @@ def test_nav_skips_utility_pages_and_normalises_labels() -> None:
 
 
 def test_trade_label_from_industry_key() -> None:
-    assert trade_label("home_services") == "Plumber"
+    # A broad category never names a trade by itself: a fencing firm was labelled "Plumber".
+    assert trade_label("home_services") == "Home services"
+    assert trade_label("home_services", "RC FENCING LTD") == "Fencing"
+    assert trade_label("home_services", "Acme Ltd", ["Roof repairs and new roofs"]) == "Roofing"
+    assert trade_label("home_services", "Halifax Drainage Co") == "Plumbing"
     assert trade_label("roofer") == "Roofer"
+    assert trade_label("restaurant", "Mahmiye") == "Restaurant"
+
+
+def test_town_of_skips_street_lines_and_postcodes() -> None:
+    assert town_of("43 Vegal Crescent, Halifax, HX3 5PA") == "Halifax"
+    assert town_of("Vegal Crescent, Halifax") == "Halifax"
+    assert town_of("High St, St Albans, AL1 1AA") == "St Albans"
+    assert town_of("Hauptstraße 5, 10115, Berlin") == "Berlin"
+    assert town_of("Rue de Rivoli, Paris") == "Paris"
+    assert town_of("", "12 Mill Road, Burgess Hill") == "Burgess Hill"
+    assert town_of("Silverstream House, 45 Fitzroy Street, London") == "London"
+    assert town_of("The Old Rectory, Main Road, Lincoln") == "Lincoln"
+    assert town_of("HX3 5PA") == ""

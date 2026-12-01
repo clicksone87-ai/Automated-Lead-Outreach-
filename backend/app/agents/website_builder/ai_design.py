@@ -63,7 +63,8 @@ def design_task(
     ) or "No phone, email or address is known: point every call to action at #contact."  # fmt: skip
     palette = ", ".join(colours[:3]) if colours else "choose a fitting palette for the trade"
     return (
-        f"Design the complete home page for {facts.name}, a {trade_label(facts.trade).lower()} "
+        f"Design the complete home page for {facts.name}, a "
+        f"{trade_label(facts.trade, facts.name, [copy.headline, *(s.title for s in copy.services)]).lower()} "
         f"business in {facts.city or 'their town'}{', ' + facts.country if facts.country else ''}"
         f". All visible text must be in language '{facts.language}'.\n\n"
         "USE THIS COPY (verbatim for the headline, sub-headline, services and about text; you "

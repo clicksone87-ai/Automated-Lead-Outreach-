@@ -16,7 +16,6 @@ from sqlalchemy import select
 
 from app.adapters.llm import LLMOutputError, LLMRequest, spare_primary
 from app.agents.branding.agent import logo_text
-from app.agents.discovery.base import industry_keywords
 from app.agents.discovery.sources._html import main_text
 from app.agents.website_builder import ai_design
 from app.agents.website_builder.build import BuildError, build_site, run_preview_tests
@@ -29,6 +28,7 @@ from app.agents.website_builder.content import (
     copy_task,
     find_phone,
     nav_pages,
+    town_of,
 )
 from app.db.models import (
     BrandProfile,
@@ -320,8 +320,8 @@ class WebsiteBuilderAgent:
             .scalars()
             .first()
         )
-        trade = str(brief.get("business_type") or industry_keywords(business.industry or "")[0])
-        city = str(brief.get("location") or business.address or "").split(",")[0].strip()
+        trade = str(brief.get("business_type") or business.industry or "")
+        city = town_of(str(brief.get("location") or ""), business.address or "")
         return (
             SiteFacts(
                 name=logo_text((profile.brand_name if profile else None) or business.name),

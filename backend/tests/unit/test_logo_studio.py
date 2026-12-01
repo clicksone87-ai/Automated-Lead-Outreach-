@@ -33,6 +33,20 @@ def test_trade_symbol_and_brand_colours() -> None:
     assert studio.trade_of("Bright Sparks Electrical", "home_services").key == "electrical"
     assert studio.trade_of("Acme", "home_services").key == "building"
     assert studio.trade_of("Acme", "services").key == "generic"
+    assert studio.trade_of("RC FENCING LTD", "home_services").key == "fencing"
+    # the branding agent's form: category plus brand name
+    assert studio.trade_of("VADDR", "home_services VADDR") == studio.Trade(
+        "building", "", "Home services"
+    )
+
+
+@pytest.mark.parametrize(
+    ("name", "tagline"),
+    [("RC FENCING LTD", "Fencing"), ("Ace Roofing", "Roofing"), ("Acme Ltd", "")],
+)
+def test_tagline_names_the_real_trade_or_nothing(name: str, tagline: str) -> None:
+    # The broad category used to put "BUILDING" under every home-services name.
+    assert studio.trade_of(name, "home_services").label == tagline
     # a readable own colour wins; a near-white one does not
     assert studio.palette_for(["#ffffff", "#aa1122"], "s")[0] == "#aa1122"
     assert studio.palette_for(["#fefefe"], "s")[0] in {p for p, _ in studio.PALETTES}

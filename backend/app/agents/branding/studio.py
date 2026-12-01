@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import hashlib
 import re
-from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
 from xml.sax.saxutils import escape
@@ -22,6 +21,9 @@ from fontTools.ttLib import TTFont
 
 from app.agents.branding.logo_sets import luminance
 from app.agents.branding.logos import SVG_NS, LogoSpec
+from app.agents.trades import Trade, trade_of
+
+__all__ = ["Trade", "specs", "trade_of"]
 
 FONT_DIR = Path(__file__).parent / "fonts"
 FONTS = {
@@ -73,49 +75,14 @@ SYMBOLS: dict[str, str] = {
     '<path d="M24 26c3 4 6 6 6 10a6 6 0 0 1-12 0c0-4 4-6 6-10z" fill="{a}"/>',
     "health": '<circle cx="24" cy="24" r="19" fill="{p}"/><path d="M20 12h8v8h8v8h-8v8h-8v-8h-8v-8h8z" fill="{w}"/>',
     "education": '<path d="M24 9 45 18 24 27 3 18z" fill="{p}"/><path d="M12 24v9c4 4 8 5 12 5s8-1 12-5v-9l-12 5z" fill="{a}"/>',
+    "fencing": '<path d="M7 17l4-7 4 7v25H7zM20 17l4-7 4 7v25h-8zM33 17l4-7 4 7v25h-8z" fill="{p}"/>'
+    '<rect x="3" y="21" width="42" height="4" rx="2" fill="{a}"/><rect x="3" y="33" width="42" height="4" rx="2" fill="{a}"/>',
+    "roofing": '<path d="M4 27 24 9l20 18" fill="none" stroke="{p}" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>'
+    '<path d="M33 10h5v9l-5-4z" fill="{p}"/><path d="M12 29 24 19l12 10v12H12z" fill="{a}"/>',
+    "pest": '<path d="M24 5 40 11v12c0 10-7 17-16 20C15 40 8 33 8 23V11z" fill="{p}"/>'
+    '<ellipse cx="24" cy="25" rx="5" ry="8" fill="{w}"/><path d="M17 19l-4-3M31 19l4-3M17 26h-5M31 26h5M17 32l-4 3M31 32l4 3" stroke="{w}" stroke-width="2.500" stroke-linecap="round"/>',
     "generic": '<circle cx="19" cy="24" r="13" fill="{p}"/><circle cx="31" cy="24" r="13" fill="{a}" fill-opacity="0.850"/>',
 }
-# Words (several languages) that point to a trade, checked in the name first, then the industry.
-TRADE_WORDS: tuple[tuple[str, str, str], ...] = (
-    ("plumbing", "Plumbing", r"plumb|plomb|klempner|idraulic|fontaner|loodgiet|drain"),
-    ("electrical", "Electrical", r"electr|elektr|électr|elettric|solar"),
-    ("heating", "Heating", r"heat|boiler|hvac|chauffage|heizung|climat|air con"),
-    ("garden", "Gardens", r"garden|landscap|lawn|tree|jardin|garten|tuin"),
-    ("cleaning", "Cleaning", r"clean|nettoy|reinig|limpie|pulizi|hygien"),
-    (
-        "food",
-        "Kitchen",
-        r"restaurant|cafe|café|bistro|pizz|bakery|boulang|bar\b|kitchen|catering|food",
-    ),
-    ("dental", "Dental", r"dental|dentist|zahn|denti"),
-    ("beauty", "Studio", r"salon|beauty|hair|barber|coiff|spa\b|nail|friseur"),
-    ("auto", "Motors", r"\bauto|garage|\bcar\b|motor|tyre|vehicle|mechanic"),
-    ("painting", "Decorating", r"paint|decor|peint|maler|pittur"),
-    ("security", "Security", r"secur|lock|alarm|guard"),
-    ("moving", "Logistics", r"moving|removal|transport|logistic|courier|umzug"),
-    ("health", "Health", r"health|clinic|pharm|veterin|physio|medical|therap"),
-    ("education", "Academy", r"school|academy|tutor|training|college|institut"),
-    (
-        "building",
-        "Building",
-        r"roof|build|construct|carpent|joinery|window|door|floor|kitchen fit|property|home_services|contractor",
-    ),
-)
-
-
-@dataclass(frozen=True)
-class Trade:
-    key: str
-    label: str
-
-
-def trade_of(name: str, industry: str) -> Trade:
-    for text in (name, industry):
-        lowered = text.casefold()
-        for key, label, pattern in TRADE_WORDS:
-            if re.search(pattern, lowered):
-                return Trade(key, label)
-    return Trade("generic", "")
 
 
 def palette_for(colours: list[str], seed: str) -> tuple[str, str]:
