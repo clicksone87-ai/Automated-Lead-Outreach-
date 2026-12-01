@@ -50,7 +50,7 @@ async def _ctx(s: Any, settings: Settings, config: dict[str, Any], **kw: Any) ->
 
 
 async def test_apify_facebook_keeps_only_fresh_dated_posts(monkeypatch: pytest.MonkeyPatch) -> None:
-    async def fake_run(ctx: Any, actor: str, actor_input: dict[str, Any], *, source: str) -> Any:
+    async def fake_run(ctx: Any, actor: str, actor_input: dict[str, Any], **kw: Any) -> Any:
         return [
             {"postId": "f", "url": "https://www.facebook.com/a/posts/f", "text": "Need a website",
              "time": FRESH_DT.isoformat()},
@@ -61,14 +61,15 @@ async def test_apify_facebook_keeps_only_fresh_dated_posts(monkeypatch: pytest.M
 
     monkeypatch.setattr(social_apify, "_run", fake_run)
     async with session_scope() as s:
-        leads = await ApifyFacebookSource().fetch(await _ctx(s, _settings(), {"max_items": 8}))
+        config = {"max_items": 8, "keyword_search": True, "discover_groups": False}
+        leads = await ApifyFacebookSource().fetch(await _ctx(s, _settings(), config))
     assert [lead.source_item_id for lead in leads] == ["facebook:f"]
 
 
 async def test_apify_instagram_keeps_only_fresh_dated_posts(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    async def fake_run(ctx: Any, actor: str, actor_input: dict[str, Any], *, source: str) -> Any:
+    async def fake_run(ctx: Any, actor: str, actor_input: dict[str, Any], **kw: Any) -> Any:
         return [
             {"id": "f", "url": "https://www.instagram.com/p/f/", "caption": "need a logo",
              "timestamp": FRESH_DT.isoformat()},
@@ -79,7 +80,8 @@ async def test_apify_instagram_keeps_only_fresh_dated_posts(
 
     monkeypatch.setattr(social_apify, "_run", fake_run)
     async with session_scope() as s:
-        leads = await ApifyInstagramSource().fetch(await _ctx(s, _settings(), {}))
+        config = {"request_hashtags": ["needalogo"], "profiles_per_run": 0}
+        leads = await ApifyInstagramSource().fetch(await _ctx(s, _settings(), config))
     assert [lead.source_item_id for lead in leads] == ["instagram:f"]
 
 

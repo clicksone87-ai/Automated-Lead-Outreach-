@@ -25,16 +25,21 @@ from tests.unit.test_scout_parsers import TIKTOK, YOUTUBE
 
 pytestmark = [pytest.mark.db, pytest.mark.usefixtures("db")]
 
+MODERN = (
+    '<html><head><meta name="viewport" content="width=device-width, initial-scale=1">'
+    "<title>Spark Elektro</title></head><body><h1>Spark Elektro</h1></body></html>"
+)
 HUB = (
     "<html><head><title>Leeds Plumbing Co</title></head><body>"
     '<a href="https://www.instagram.com/leedsplumbing">IG</a></body></html>'
 )
 PAGES = {
     "https://www.tiktok.com/@leedsplumbing": (200, TIKTOK),
-    "https://www.youtube.com/@sparkel": (200, YOUTUBE),  # links its own site → skipped
+    "https://www.youtube.com/@sparkel": (200, YOUTUBE),  # links its own working site → skipped
+    "https://spark-el.no/": (200, MODERN),
     "https://bio.link/leedsplumbing": (200, HUB),
 }
-ROBOTS_BLOCKED = {"www.pinterest.com", "linktr.ee"}
+ROBOTS_BLOCKED = {"linktr.ee"}
 
 
 class FakeSearch:
@@ -79,13 +84,6 @@ SEARCH = {
         SearchResult(title="video", url="https://www.tiktok.com/@leedsplumbing/video/1"),
     ],
     "site:youtube.com/@": [SearchResult(title="Spark", url="https://www.youtube.com/@sparkel")],
-    "site:pinterest.com": [
-        SearchResult(
-            title="Pipe Pros Plumbing (pipepros) - Profile | Pinterest",
-            url="https://www.pinterest.com/pipepros/",
-            description="Emergency plumber in Leeds. Email hello@pipepros.example",
-        )
-    ],
 }
 
 
@@ -96,25 +94,22 @@ async def test_scout_source_creates_profile_without_site_leads() -> None:
         rs.target_countries, rs.active_industry = ["GB"], "home_services"
         ctx = SourceContext(
             session=s, adapters=adapters, settings=settings, runtime=rs,
-            config={"platforms": ["tiktok", "youtube", "pinterest"], "queries_per_run": 3},
+            config={"platforms": ["tiktok", "youtube"], "queries_per_run": 2},
         )  # fmt: skip
         leads = await ScoutProfilesSource().fetch(ctx)
 
     assert [q.split()[0] for q in adapters.search.queries] == [
-        "site:tiktok.com/@", "site:youtube.com/@", "site:pinterest.com",
+        "site:tiktok.com/@", "site:youtube.com/@",
     ]  # fmt: skip
     by_id = {lead.source_item_id: lead for lead in leads}
-    assert set(by_id) == {"scout:tiktok:leedsplumbing", "scout:pinterest:pipepros"}
+    assert set(by_id) == {"scout:tiktok:leedsplumbing"}
     tt = by_id["scout:tiktok:leedsplumbing"]
     assert tt.trigger_type == TriggerType.PROFILE_WITHOUT_SITE
     assert tt.business is not None and tt.business.email == "jobs@leedsplumbing.co.uk"
     assert tt.business.has_website is False and tt.business.country_hint == "GB"
     assert "https://bio.link/leedsplumbing" in tt.evidence_data["links"]
     assert "https://www.instagram.com/leedsplumbing" in tt.evidence_data["links"]  # from the hub
-    pin = by_id["scout:pinterest:pipepros"]
-    assert pin.evidence_data["via"] == "search"  # robots.txt blocks Pinterest pages
-    assert pin.business is not None and pin.business.email == "hello@pipepros.example"
-    assert ctx.state["stats"] == {"tiktok": 1, "youtube": 1, "pinterest": 1}
+    assert ctx.state["stats"] == {"tiktok": 1, "youtube": 1}
 
 
 async def _profile_lead(s: Any, raw_text: str) -> Lead:

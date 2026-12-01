@@ -1,17 +1,16 @@
-"""Scout: creator and business profiles that have no website of their own.
+"""Scout: creator and business profiles that need a website.
 
-Finds TikTok, YouTube, Instagram, Pinterest, Linktree, Twitch and GitHub profiles of local
-trade businesses through the licensed search API ("site:tiktok.com plumber Leeds"), reads each
-profile within the platform rules (see `app.agents.scout.client`), and creates a
-`profile_without_site` lead when the profile links to no website. Bio emails, phones and links
-travel with the lead; Contact Enrichment verifies the email or falls back to a DM draft.
+Finds TikTok, YouTube, Instagram and Linktree profiles of local businesses through the
+licensed search API ("site:tiktok.com plumber Leeds"), reads each profile within the platform
+rules (see `app.agents.scout.client`), and turns it into a lead through `profile_leads`: no
+website of its own → `profile_without_site`; a linked site that is broken or outdated →
+`broken_or_outdated_site`; a working site → skipped. Bio emails, phones and links travel with
+the lead; Contact Enrichment verifies the email or falls back to a DM draft.
 
-Scout is the only path to Pinterest, Twitch, GitHub and Linktree (no provider offers a post
-search there). Its leads are profiles, not posts: a business account with no website is a
-standing need with no post time, so the 8-hour post rule does not apply to them; any post
-URL that reaches the runner is still held to it. Coverage: every 6 hours, 2 searches per run
-(8 a day), rotating platform fastest, so each of the 7 platforms is searched at least once a
-day for 8 of the SERPER_DAILY_CAP searches.
+Its leads are profiles, not posts: a business account with no website is a standing need with
+no post time, so the 8-hour post rule does not apply to them; any post URL that reaches the
+runner is still held to it. Coverage: every 6 hours, 2 searches per run, rotating platform
+fastest.
 """
 
 from __future__ import annotations
@@ -19,17 +18,18 @@ from __future__ import annotations
 import logging
 from typing import Any, ClassVar
 
-from app.adapters.search import SearchResult
-from app.agents.discovery.base import RawBusiness, RawLead, SourceContext, industry_keywords
+from app.agents.discovery.base import RawLead, SourceContext, industry_keywords
 from app.agents.discovery.proactive_triggers.local_sites import (
     CITIES,
     TRADE_KEYWORDS_BY_LANG,
 )
+from app.agents.discovery.profile_leads import expand_link_hub, lead_text, profile_lead
 from app.agents.scout import parsers
 from app.agents.scout.client import ScoutClient
 from app.agents.scout.parsers import Profile
-from app.db.models import EvidenceKind, TriggerType
 from app.services.locale import COUNTRY_DEFAULT_LANGUAGE
+
+__all__ = ["ScoutProfilesSource", "lead_text", "relevant"]
 
 logger = logging.getLogger(__name__)
 
@@ -37,12 +37,9 @@ SITE_FILTER = {
     "tiktok": "site:tiktok.com/@",
     "youtube": "site:youtube.com/@",
     "instagram": "site:instagram.com",
-    "pinterest": "site:pinterest.com",
     "linktree": "site:linktr.ee",
-    "twitch": "site:twitch.tv",
-    "github": "site:github.com",
 }
-DEFAULT_PLATFORMS = ["tiktok", "youtube", "instagram", "linktree", "pinterest", "twitch", "github"]
+DEFAULT_PLATFORMS = ["tiktok", "youtube", "instagram", "linktree"]
 
 
 def _stem(trade: str) -> str:
@@ -66,40 +63,27 @@ def relevant(p: Profile, trade: str) -> bool:
     return any(stem in t.casefold() for t in texts if t)
 
 
-def lead_text(p: Profile, query: str) -> str:
-    parts = [
-        f"{parsers.LABELS.get(p.platform, p.platform)} profile @{p.username}"
-        f" ({p.follower_count:,} followers), found for '{query}'. No website linked.",
-        f"Bio: {p.bio.strip()}" if p.bio.strip() else "",
-        f"Email in bio: {p.email}" if p.email else "",
-        f"Phone in bio: {p.phone}" if p.phone else "",
-        ("Links: " + ", ".join(p.links[:8])) if p.links else "",
-    ]
-    return "\n".join(x for x in parts if x)
-
-
 class ScoutProfilesSource:
     key: ClassVar[str] = "scout_profiles"
     label: ClassVar[str] = "Scout: creator & business profiles"
     description: ClassVar[str] = (
-        "TikTok, YouTube, Instagram, Pinterest, Linktree, Twitch and GitHub profiles of local "
-        "businesses with no website; bio emails, phones and links extracted."
+        "TikTok, YouTube, Instagram and Linktree profiles of local businesses with no website "
+        "or a broken/outdated one; bio emails, phones and links extracted."
     )
     integration: ClassVar[str] = "serper"
     default_enabled: ClassVar[bool] = True
     default_schedule_minutes: ClassVar[int] = 360
     constraints: ClassVar[str] = (
         "Profiles found via the licensed search API. Pages read only where robots.txt allows "
-        "(TikTok, YouTube, open link-in-bio hosts); official APIs for GitHub and Twitch; Apify "
-        "for Instagram; Pinterest and Linktree from the search snippet only. No proxies, no "
-        "user-agent rotation, no LinkedIn cookie, no email guessing or SMTP probing."
+        "(TikTok, YouTube, open link-in-bio hosts); Apify for Instagram; Linktree from the "
+        "search snippet only; a linked website's homepage through the safe fetcher. No proxies, "
+        "no user-agent rotation, no LinkedIn cookie, no email guessing or SMTP probing."
     )
     default_config: ClassVar[dict[str, Any]] = {
         "platforms": DEFAULT_PLATFORMS,
         "queries_per_run": 2,
         "max_profiles": 8,
         "min_followers": 0,
-        "skip_with_website": True,
     }
 
     def queries(self, ctx: SourceContext) -> list[tuple[str, str, str, str, str]]:
@@ -153,65 +137,17 @@ class ScoutProfilesSource:
                 profile = await client.profile(platform, username, hint=r)
                 if profile is None:
                     continue
-                await self._expand_link_hub(client, profile)
+                await expand_link_hub(client, profile)
                 stats[platform] = int(stats.get(platform, 0)) + 1
                 if not relevant(profile, trade):
                     continue
                 if profile.follower_count < min_followers:
                     continue
-                if profile.website and ctx.config.get("skip_with_website", True):
-                    continue  # has its own site: the outdated-website trigger covers it
-                leads.append(
-                    self._lead(profile, query=query, country=country, lang=lang, ctx=ctx, hit=r)
-                )
+                city = next((c for c in CITIES.get(country, []) if query.endswith(c)), "")
+                lead = await profile_lead(
+                    ctx, profile, prefix="scout", query=query, country=country, lang=lang,
+                    city=city, extra={"search_title": r.title, "provider": "scout"},
+                )  # fmt: skip
+                if lead is not None:
+                    leads.append(lead)
         return leads
-
-    @staticmethod
-    async def _expand_link_hub(client: ScoutClient, p: Profile) -> None:
-        """A bio pointing at bio.link / lnk.bio / ... often holds the email and website."""
-        hub = next((lk for lk in p.links if parsers.is_link_hub(lk)), None)
-        if not hub or (p.email and p.website):
-            return
-        page = await client.link_hub(hub)
-        if page is None:
-            return
-        p.email = p.email or page.email
-        p.phone = p.phone or page.phone
-        p.website = p.website or page.website
-        p.links = list(dict.fromkeys([*p.links, *page.links]))[:20]
-
-    @staticmethod
-    def _lead(
-        p: Profile, *, query: str, country: str, lang: str, ctx: SourceContext, hit: SearchResult
-    ) -> RawLead:
-        city = next((c for c in CITIES.get(country, []) if query.endswith(c)), "")
-        name = p.full_name or p.username
-        return RawLead(
-            source_item_id=f"scout:{p.platform}:{p.username.lower()}",
-            source_url=p.profile_url,
-            trigger_type=TriggerType.PROFILE_WITHOUT_SITE,
-            title=f"{name} — {parsers.LABELS.get(p.platform, p.platform)} profile, no website",
-            text=lead_text(p, query),
-            author=p.username,
-            business=RawBusiness(
-                name=name[:200],
-                email=p.email or None,
-                phone=p.phone or None,
-                address=city or None,
-                country_hint=country,
-                industry=ctx.runtime.active_industry,
-                has_website=False,
-            ),
-            evidence_kind=EvidenceKind.PAGE,
-            evidence_data={
-                "platform": p.platform,
-                "handle": p.username,
-                "followers": p.follower_count,
-                "links": p.links[:20],
-                "via": p.via,
-                "search_title": hit.title,
-                "provider": "scout",
-                **{k: v for k, v in p.extra.items() if isinstance(v, str | int | bool)},
-            },
-            language_hint=lang,
-        )

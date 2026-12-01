@@ -186,7 +186,7 @@ class Settings(BaseSettings):
 
     # Social providers (all on; each platform falls back to the next provider)
     social_sources_enabled: bool = True
-    social_platforms: str = "instagram,tiktok,facebook,x,reddit,youtube,linkedin,pinterest,threads,twitch,github,linktree"
+    social_platforms: str = "instagram,tiktok,facebook,x,reddit,youtube,linkedin,threads,linktree"
     ensembledata_api_token: SecretStr | None = None
     scrapecreators_api_key: SecretStr | None = None
     socialcrawl_api_key: SecretStr | None = None
