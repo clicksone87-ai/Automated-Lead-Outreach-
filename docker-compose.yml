@@ -89,7 +89,7 @@ services:
         condition: service_healthy
     deploy:
       resources:
-        limits: { memory: 1g }
+        limits: { memory: 1g, cpus: "2" }
 
   worker-heavy:
     # Heavy lane: Playwright audits, logo concepts and website builds for top leads only.
@@ -101,7 +101,8 @@ services:
     shm_size: 512m  # Chromium needs shared memory
     deploy:
       resources:
-        limits: { memory: 2g }
+        # Builds and screenshots would take every core and freeze the dashboard and browser.
+        limits: { memory: 2g, cpus: "3" }
 
   scheduler:
     <<: *backend
@@ -111,7 +112,8 @@ services:
         condition: service_healthy
     deploy:
       resources:
-        limits: { memory: 256m }
+        # The nightly pg_dump runs in this container; at 256m it was killed for memory.
+        limits: { memory: 512m }
 
   dashboard:
     build:
