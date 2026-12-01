@@ -14,9 +14,11 @@ export function Providers({ children }: { children: React.ReactNode }) {
       new QueryClient({
         defaultOptions: {
           queries: {
-            staleTime: 5_000,
+            // Live events and each query's own polling keep data fresh; refetching every
+            // query on each tab switch or page visit made the dashboard stutter.
+            staleTime: 30_000,
             retry: 1,
-            refetchOnWindowFocus: true,
+            refetchOnWindowFocus: false,
           },
         },
       }),

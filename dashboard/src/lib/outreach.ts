@@ -184,7 +184,8 @@ export function useManualOutreach(status = "pending") {
   return useQuery({
     queryKey: ["manual-outreach", status],
     queryFn: () => call<ManualOutreachItem[]>(`/api/manual-outreach?state=${status}`),
-    ...LIVE,
+    // The list is large (hundreds of drafts); marking an item done refreshes it at once.
+    refetchInterval: 60_000,
   });
 }
 
