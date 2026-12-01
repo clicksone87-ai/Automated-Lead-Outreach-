@@ -66,7 +66,10 @@ class ManualOutreachError(Exception):
 
 def _track_b_drafts(proposal: Proposal) -> dict[str, Any] | None:
     draft = proposal.draft if isinstance(proposal.draft, dict) else {}
-    track_b = draft.get("track_b")
+    return _track_b_from(draft.get("track_b"))
+
+
+def _track_b_from(track_b: Any) -> dict[str, Any] | None:
     if not isinstance(track_b, dict):
         return None
     comment = track_b.get("comment")
@@ -86,33 +89,38 @@ def _track_b_drafts(proposal: Proposal) -> dict[str, Any] | None:
 
 
 async def sync_queue(session: AsyncSession) -> int:
-    """Create/update queue rows from the latest Track B proposal for each lead."""
-    proposals = (
+    """Create/update queue rows from the latest Track B proposal for each lead.
+
+    Runs on every page load, so it reads only each lead's newest proposal and only its Track B
+    part (loading every proposal with its email body took 40 s at a few thousand leads)."""
+    latest = (
         await session.execute(
-            select(Proposal, Lead, Business)
-            .join(Lead, Lead.id == Proposal.lead_id)
-            .outerjoin(Business, Business.id == Lead.business_id)
-            .order_by(Proposal.created_at.desc(), Proposal.version.desc())
+            select(Proposal.lead_id, Proposal.draft["track_b"])
+            .distinct(Proposal.lead_id)
+            .order_by(Proposal.lead_id, Proposal.created_at.desc(), Proposal.version.desc())
         )
     ).all()
-
-    seen: set[uuid.UUID] = set()
-    changed = 0
-    for proposal, lead, _business in proposals:
-        if lead.id in seen:
-            continue
-        seen.add(lead.id)
-        track_b = _track_b_drafts(proposal)
-        if track_b is None:
-            continue
-        existing = (
+    found: dict[uuid.UUID, dict[str, Any]] = {}
+    for lead_id, raw in latest:
+        track_b = _track_b_from(raw)
+        if track_b is not None:
+            found[lead_id] = track_b
+    rows = (
+        (
             await session.execute(
-                select(ManualOutreach).where(
-                    ManualOutreach.lead_id == lead.id,
-                    ManualOutreach.channel == track_b["channel"],
-                )
+                select(ManualOutreach).where(ManualOutreach.lead_id.in_(list(found)))
             )
-        ).scalar_one_or_none()
+        )
+        .scalars()
+        .all()
+        if found
+        else []
+    )
+    by_key = {(r.lead_id, r.channel): r for r in rows}
+
+    changed = 0
+    for lead_id, track_b in found.items():
+        existing = by_key.get((lead_id, track_b["channel"]))
         drafts = {
             "comment": track_b["comment"],
             "dm": track_b["dm"],
@@ -121,7 +129,7 @@ async def sync_queue(session: AsyncSession) -> int:
         if existing is None:
             session.add(
                 ManualOutreach(
-                    lead_id=lead.id,
+                    lead_id=lead_id,
                     channel=track_b["channel"],
                     post_link=track_b["post_link"],
                     drafts=drafts,
