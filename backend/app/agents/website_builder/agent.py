@@ -14,10 +14,11 @@ from typing import Any, ClassVar
 
 from sqlalchemy import select
 
-from app.adapters.llm import LLMRequest, spare_primary
+from app.adapters.llm import LLMOutputError, LLMRequest, spare_primary
 from app.agents.branding.agent import logo_text
 from app.agents.discovery.base import industry_keywords
 from app.agents.discovery.sources._html import main_text
+from app.agents.website_builder import ai_design
 from app.agents.website_builder.build import BuildError, build_site, run_preview_tests
 from app.agents.website_builder.content import (
     COPY_SYSTEM,
@@ -44,6 +45,7 @@ from app.db.models import (
     PreviewMode,
 )
 from app.orchestrator.agents import AgentContext, AgentOutcome, register
+from app.orchestrator.budget import BudgetExceededError
 from app.orchestrator.errors import TransientAgentError
 from app.orchestrator.steps import FREE_ASSETS
 from app.policy.engine import PolicyEngine
@@ -151,6 +153,11 @@ class WebsiteBuilderAgent:
                              "language": facts.language, "content": content, "qa_status": "failed",
                              "test_results": {"build_error": str(exc)[:2000]}})  # fmt: skip
             return AgentOutcome(False, LeadStatus.NEEDS_REVIEW, f"build failed: {str(exc)[:300]}")
+        ai = await self._ai_page(
+            ctx, lead, facts=facts, copy=copy, colours=colours, fonts=fonts, logo_svg=logo_svg,
+            content=content, site=built.site_dir,
+        )  # fmt: skip
+        content = {**content, "ai_design": ai}
         rs = await runtime_settings.load(s)
         tests, files = await self._test(
             built.site_dir, expected_name=facts.name, thresholds=rs.lighthouse_min
@@ -186,7 +193,7 @@ class WebsiteBuilderAgent:
                     # all three designs (V2), each at desktop size
                     "designs": {
                         d: stored[f"design-{d}.png"]
-                        for d in VARIANTS
+                        for d in ("ai", *VARIANTS)
                         if f"design-{d}.png" in stored
                     },
                 },
@@ -223,6 +230,48 @@ class WebsiteBuilderAgent:
         )
 
     # ── helpers ──────────────────────────────────────────────────────────
+
+    async def _ai_page(
+        self, ctx: AgentContext, lead: Lead, *, facts: SiteFacts, copy: SiteCopy,
+        colours: list[str], fonts: list[str], logo_svg: str, content: dict[str, Any], site: Path,
+    ) -> dict[str, Any]:  # fmt: skip
+        """The design model's full page becomes the preview's home page (the templates stay as
+        designs 2–4). Any failure, or a page that shows unverified facts, keeps the templates."""
+        designer = ctx.adapters.designer
+        if designer is None or not ctx.settings.ai_website_design:
+            return {"used": False, "reason": "no design model configured"}
+        try:
+            raw = await designer.write(
+                ctx.session,
+                LLMRequest(
+                    agent=self.name,
+                    task=ai_design.design_task(
+                        facts, copy, colours=colours, fonts=fonts, has_logo=bool(logo_svg)
+                    ),
+                    system=ai_design.DESIGN_SYSTEM,
+                    kind="text",
+                    lead_id=lead.id,
+                    max_output_tokens=48_000,
+                ),
+            )
+            designs = ["ai", *VARIANTS]
+            page = ai_design.build_page(
+                raw, facts=facts, copy=copy, logo_svg=logo_svg,
+                notice=content["preview"]["notice"], agency=content["preview"]["agency"],
+                designs=designs,
+            )  # fmt: skip
+        except (BudgetExceededError, TransientAgentError, LLMOutputError, ValueError) as exc:
+            logger.info("AI website design skipped for %s: %s", lead.id, exc)
+            return {"used": False, "reason": f"{type(exc).__name__}: {str(exc)[:300]}"}
+        if page.problems:
+            logger.info("AI website design rejected for %s: %s", lead.id, page.problems[:5])
+            return {"used": False, "reason": "unverified facts", "problems": page.problems[:10]}
+        home = site / "index.html"
+        (site / "design" / "ai").mkdir(parents=True, exist_ok=True)
+        (site / "design" / "ai" / "index.html").write_text(page.html, encoding="utf-8")
+        home.write_text(page.html, encoding="utf-8")
+        ai_design.relink_ribbons(site, designs)
+        return {"used": True, "designer": getattr(designer, "name", "design model")}
 
     @staticmethod
     def _preview_url(ctx: AgentContext, preview_id: str) -> str:

@@ -120,6 +120,17 @@ class Settings(BaseSettings):
     # Social posts older than this (or without a timestamp) are dropped
     social_max_post_age_hours: int = Field(default=8, ge=1, le=168)
 
+    # Design models (paid, within the budget caps): logo concepts and the AI-designed website
+    # page. Tried in DESIGN_PROVIDER_ORDER; when none is set or the budget is used up, logos
+    # are designed in code and websites come from the templates (owner decision 2026-11-30).
+    anthropic_api_key: SecretStr | None = None
+    claude_design_model: str = "claude-opus-5-5"
+    claude_design_effort: str = Field(default="medium", pattern=r"^(low|medium|high|xhigh|max)$")
+    openai_api_key: SecretStr | None = None
+    openai_design_model: str = "gpt-5"
+    design_provider_order: str = "claude,openai"
+    ai_website_design: bool = True
+
     # LLM fallback when Gemini's daily cap is used up (scoring and drafting only)
     llm_fallback_provider: str = "groq"  # groq | "" (off)
     groq_api_key: SecretStr | None = None
@@ -303,6 +314,10 @@ class Settings(BaseSettings):
         return [p.strip().lower() for p in self.search_provider_order.split(",") if p.strip()]
 
     @property
+    def design_order(self) -> list[str]:
+        return [p.strip().lower() for p in self.design_provider_order.split(",") if p.strip()]
+
+    @property
     def social_platform_list(self) -> list[str]:
         return [p.strip().lower() for p in self.social_platforms.split(",") if p.strip()]
 
@@ -432,6 +447,12 @@ def integration_status(s: Settings) -> dict[str, IntegrationStatus]:
         ("zerobounce", "ZeroBounce email check", ("EMAIL_VERIFICATION_API_KEY",),
          _has(s.email_verification_api_key), False, "https://www.zerobounce.net",
          s.email_verification_provider == "zerobounce"),
+        ("claude", "Claude (logo and website design)", ("ANTHROPIC_API_KEY",),
+         _has(s.anthropic_api_key), True, "https://console.anthropic.com/settings/keys",
+         "claude" in s.design_order),
+        ("openai", "OpenAI (logo and website design)", ("OPENAI_API_KEY",),
+         _has(s.openai_api_key), True, "https://platform.openai.com/api-keys",
+         "openai" in s.design_order),
         # Open data sources that need no key
         ("rss", "RSS / Atom feeds", (), True, False, "", True),
         ("web", "Public websites & directories", (), True, False, "", True),

@@ -398,8 +398,10 @@ async def run_preview_tests(
 
     fixtures = site_fixtures(site)
     designs = sorted(p.parent.name for p in (site / "design").glob("*/index.html"))
-    check("designs", len(designs) == 3, f"{len(designs)} designs: {', '.join(designs)}")
-    async with browser_factory(fulfill=fixtures, reduced_motion=True) as browser:
+    # the three template designs, plus the AI-designed page when the design model made one
+    templates = [d for d in designs if d != "ai"]
+    check("designs", len(templates) == 3, f"{len(designs)} designs: {', '.join(designs)}")
+    async with browser_factory(fulfill=fixtures, reduced_motion=True, full_page=True) as browser:
         cap = await browser.capture(f"{PREVIEW_ORIGIN}/", timeout_ms=30_000)
         files["desktop.png"] = cap.desktop_png
         files["mobile.png"] = cap.mobile_png

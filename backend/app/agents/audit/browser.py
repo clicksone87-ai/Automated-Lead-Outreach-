@@ -85,10 +85,14 @@ class GuardedBrowser:
         resolver: Resolver = system_resolver,
         user_agent: str | None = None,
         reduced_motion: bool = False,
+        full_page: bool = False,
     ) -> None:
         self._fulfill = fulfill
         #: our own previews: capture the finished layout, not an entrance animation mid-way
         self._reduced_motion = reduced_motion
+        #: our own previews are shown whole (they are what the client sees); audits of a
+        #: client's site keep the first screen, which is what their visitors see first
+        self._full_page = full_page
         self._resolver = resolver
         self._ua = user_agent
         self._pw: Playwright | None = None
@@ -168,7 +172,7 @@ class GuardedBrowser:
             page = await desktop.new_page()
             await page.goto(url, wait_until="domcontentloaded", timeout=timeout_ms)
             await _settle(page)
-            return await page.screenshot(full_page=False, type="png")
+            return await page.screenshot(full_page=self._full_page, type="png")
         finally:
             await desktop.close()
 
@@ -257,7 +261,7 @@ class GuardedBrowser:
             headers = await response.all_headers() if response else {}
             status = response.status if response else 0
             final_url = page.url
-            desktop_png = await page.screenshot(full_page=False, type="png")
+            desktop_png = await page.screenshot(full_page=self._full_page, type="png")
             violations = None
             script = axe_script()
             if script:
@@ -278,7 +282,7 @@ class GuardedBrowser:
             mpage = await mobile.new_page()
             await mpage.goto(final_url, wait_until="domcontentloaded", timeout=timeout_ms)
             await _settle(mpage)
-            mobile_png = await mpage.screenshot(full_page=False, type="png")
+            mobile_png = await mpage.screenshot(full_page=self._full_page, type="png")
         finally:
             await mobile.close()
         return Capture(

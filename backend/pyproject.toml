@@ -16,6 +16,7 @@ dependencies = [
   "redis>=5.0",
   "langgraph>=0.2.30",
   "openai>=1.50",
+  "anthropic>=2.14,<3",
   "playwright>=1.47",
   "beautifulsoup4>=4.12",
   "lxml>=5.3",

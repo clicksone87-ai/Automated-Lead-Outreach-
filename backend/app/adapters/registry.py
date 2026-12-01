@@ -7,6 +7,7 @@ Mock adapters are only used by the test suite (APP_MODE=test and DEMO_MODE=true)
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from functools import lru_cache
 from typing import Any
@@ -15,6 +16,8 @@ from pydantic import SecretStr
 
 from app.adapters.apify import ApifyClient
 from app.adapters.base import AdapterUnavailableError
+from app.adapters.claude import ClaudeDesigner
+from app.adapters.design import DesignLLM
 from app.adapters.email import DisabledEmail, EmailAdapter, MockEmail, ResendEmail
 from app.adapters.email_free import LocalVerifier
 from app.adapters.email_render import EmailRenderer, FixtureRenderer, ReactEmailRenderer
@@ -33,6 +36,7 @@ from app.adapters.google import (
 from app.adapters.groq import FallbackLLM, GroqLLM
 from app.adapters.llm import LLMAdapter, MockLLM
 from app.adapters.mailbox import DisabledMailbox, ImapMailbox, MailboxAdapter, MockMailbox
+from app.adapters.openai_design import OpenAIDesigner
 from app.adapters.search import DisabledSearch, MockSearch, SearchAdapter
 from app.adapters.search_free import ExaSearch, FallbackSearch, SerperPlaces, SerperSearch
 from app.adapters.search_router import (
@@ -79,6 +83,8 @@ class Adapters:
     apify: ApifyClient | None = None
     serper: SerperSearch | None = None
     renderer: EmailRenderer | None = None
+    #: logo concepts and the AI website page; None = in-house logos and templates only
+    designer: DesignLLM | None = None
     mocks_in_use: set[str] = field(default_factory=set)
 
     def uses_mock(self, *names: str) -> bool:
@@ -87,6 +93,18 @@ class Adapters:
 
 def _key(v: SecretStr | None) -> str:
     return v.get_secret_value() if v else ""
+
+
+def _designer(s: Settings, ready: Callable[[str], bool]) -> DesignLLM | None:
+    """Paid design models in DESIGN_PROVIDER_ORDER, only those with a key; never in tests."""
+    builders: dict[str, Callable[[], Any]] = {
+        "claude": lambda: ClaudeDesigner(
+            _key(s.anthropic_api_key), s.claude_design_model, effort=s.claude_design_effort
+        ),
+        "openai": lambda: OpenAIDesigner(_key(s.openai_api_key), s.openai_design_model),
+    }
+    designers = [builders[n]() for n in s.design_order if n in builders and ready(n)]
+    return DesignLLM(designers) if designers and not s.mocks_allowed else None
 
 
 def build_adapters(s: Settings) -> Adapters:
@@ -216,6 +234,7 @@ def build_adapters(s: Settings) -> Adapters:
         if s.mocks_allowed
         # beside the site builder: node_modules on a Windows bind mount make a render take ~10 s
         else ReactEmailRenderer(s.email_templates_dir, s.site_builder_root / "email-renderer"),
+        designer=_designer(s, ready),
         mocks_in_use=mocks,
     )
     if mocks:

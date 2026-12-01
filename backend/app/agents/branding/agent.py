@@ -275,16 +275,29 @@ class BrandingAgent:
         self, ctx: AgentContext, lead: Lead, *, task: str, style: str, mock: dict[str, Any],
         fallback: studio.StudioSpec,
     ) -> tuple[LogoSpec | None, str | None, int]:  # fmt: skip
-        """Ask the model for one concept (one repair attempt); the in-house design stands in
-        when there is no quota left or the model's answer is unusable. Own session: concurrent."""
-        if lead.pipeline_state.get(FREE_ASSETS):
-            return fallback, sanitize_svg(fallback.svg), 0
+        """Ask the design model (Claude, then OpenAI) for one concept, then the free LLM, each
+        with one repair attempt; the in-house design stands in when there is no budget or quota
+        left or the answers are unusable. Own session: concurrent."""
+        free = bool(lead.pipeline_state.get(FREE_ASSETS))
+        models = [m for m in (ctx.adapters.designer, None if free else ctx.adapters.llm) if m]
+        attempts = 0
+        for model in models:
+            result = await self._ask(ctx, lead, model, task=task, style=style, mock=mock)
+            attempts += result[2]
+            if result[0] is not None and result[1] is not None:
+                return result[0], result[1], attempts
+        return fallback, sanitize_svg(fallback.svg), attempts
+
+    async def _ask(
+        self, ctx: AgentContext, lead: Lead, model: Any, *, task: str, style: str,
+        mock: dict[str, Any],
+    ) -> tuple[LogoSpec | None, str | None, int]:  # fmt: skip
         spec: LogoSpec | None = None
         attempts = 0
         for attempts in (1, 2):
             try:
                 async with session_scope() as own:
-                    spec = await ctx.adapters.llm.structured(
+                    spec = await model.structured(
                         own,
                         LLMRequest(
                             agent=self.name,
@@ -301,9 +314,11 @@ class BrandingAgent:
             except (LLMOutputError, SvgRejectedError) as exc:
                 logger.info("logo %s attempt %d rejected: %s", style, attempts, exc)
             except (BudgetExceededError, AdapterUnavailableError, TransientAgentError) as exc:
-                logger.info("logo %s designed in house: %s", style, exc)
+                logger.info(
+                    "logo %s: %s unavailable: %s", style, getattr(model, "name", "model"), exc
+                )
                 break
-        return fallback, sanitize_svg(fallback.svg), attempts
+        return None, None, attempts
 
     async def _save_concept(
         self,

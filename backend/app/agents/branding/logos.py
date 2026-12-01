@@ -202,7 +202,8 @@ class LogoPrompt:
         "You are a senior brand designer. You design original logos as clean, valid, "
         "self-contained SVG code: no <script>, no <image>, no external fonts or links, no "
         "foreignObject, no CSS @import. Use only basic shapes, paths, gradients and <text> "
-        "with a web-safe font stack. Never imitate an existing trademark or famous logo."
+        "with a web-safe font stack. Never imitate an existing trademark or famous logo. "
+        "Return only the JSON object asked for."
     )
 
     @staticmethod
@@ -229,6 +230,10 @@ class LogoPrompt:
             f"Avoid looking like competitors whose main colours are: {avoid}.\n"
             "Canvas: viewBox 0 0 400 160 (wide). Keep it simple enough to work at 64px wide, "
             "with strong contrast on a white background.\n"
+            "Quality bar: it must look like the work of a professional branding studio — a "
+            "distinctive symbol or letterform built from custom paths (not a stock icon), a "
+            "balanced composition, deliberate spacing and weight contrast, at most three "
+            "colours. Never just the name in a plain font with a line or dot under it.\n"
             f"Also return mark_svg: a square version (viewBox 0 0 160 160) that is "
             f"{MARK_DESC.get(style, 'the symbol alone')}; it must read clearly at 32px as an "
             "app icon or favicon. Return both SVGs and the metadata."
