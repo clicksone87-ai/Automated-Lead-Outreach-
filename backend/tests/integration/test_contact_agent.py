@@ -130,6 +130,30 @@ async def test_finds_and_verifies_best_email_with_source_url() -> None:
         assert (await s.execute(select(func.count()).select_from(Evidence))).scalar_one() == 1
 
 
+async def test_an_address_on_file_is_verified_and_used() -> None:
+    """An address saved at discovery (a directory or registry listing) was never verified
+    because only fresh finds were; the lead stayed manual although it had an email."""
+    lead_id = await _setup(domain=None, source="web_directory", trigger="no_website")
+    async with session_scope() as s:
+        lead = await s.get(Lead, lead_id)
+        assert lead is not None
+        s.add(Contact(business_id=lead.business_id, type="email", value="hello@acme.test",
+                      source_url="https://www.openstreetmap.org/node/1",
+                      verification_status=VerificationStatus.UNVERIFIED))  # fmt: skip
+    verifier = FakeVerifier({"hello@acme.test": VerificationStatus.VALID})
+    outcome = await _run(lead_id, {}, verifier)
+    assert outcome.status == LeadStatus.CONTACT_FOUND
+    assert verifier.calls == ["hello@acme.test"]
+    async with session_scope() as s:
+        lead = await s.get(Lead, lead_id)
+        assert lead is not None and lead.pipeline_state["contact_channel"] == "email"
+        contact = (await s.execute(select(Contact).where(Contact.type == "email"))).scalar_one()
+        assert contact.verification_status == "valid"
+        assert (
+            contact.source_url == "https://www.openstreetmap.org/node/1"
+        )  # where it was published
+
+
 async def test_never_guesses_an_address_when_site_publishes_none() -> None:
     lead_id = await _setup(domain="acme-plumbing.com", source="web_directory", trigger="no_website")
     verifier = FakeVerifier({})

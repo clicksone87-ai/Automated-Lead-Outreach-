@@ -125,6 +125,9 @@ class ContactEnrichmentAgent:
         if business.domain:
             site_candidates, forms = await self._crawl_site(ctx, lead, business)
             candidates += site_candidates
+        # Addresses already on file (a directory listing, a registry, a profile bio) were found
+        # published, not guessed; they were never verified because only fresh finds were.
+        candidates += await self._known_emails(ctx, business)
 
         publisher = [c.email for c in candidates if is_publisher_inbox(c.email)]
         if publisher:
@@ -401,6 +404,19 @@ class ContactEnrichmentAgent:
             if url == home:
                 queue += candidate_pages(html, page.final_url)
         return candidates, forms
+
+    @staticmethod
+    async def _known_emails(ctx: AgentContext, business: Business) -> list[Candidate]:
+        rows = (
+            await ctx.session.execute(
+                select(Contact).where(
+                    Contact.business_id == business.id,
+                    Contact.type == ContactType.EMAIL,
+                    Contact.verification_status != VerificationStatus.INVALID,
+                )
+            )
+        ).scalars()
+        return [Candidate(c.value, c.source_url or "", "on file") for c in rows]
 
     # ── verification and storage ─────────────────────────────────────────
 
