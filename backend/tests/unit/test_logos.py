@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import random
 
 import pytest
 from PIL import Image, ImageDraw
@@ -117,3 +118,27 @@ async def test_within_budget_keeps_finished_results_and_drops_late_ones() -> Non
     assert out[0] == "ok"
     assert isinstance(out[1], TimeoutError)
     assert isinstance(out[2], ValueError)
+
+
+def _wordmark(seed: int) -> bytes:
+    """A wide logo: a thin strip of letter-like strokes on white, as the in-house designer draws."""
+    rnd = random.Random(seed)
+    img = Image.new("RGB", (1024, 512), (255, 255, 255))
+    d = ImageDraw.Draw(img)
+    x = 120
+    while x < 900:
+        w, h = rnd.randint(14, 46), rnd.randint(30, 70)
+        d.rectangle((x, 256 - h // 2, x + w, 256 + h // 2), fill=(30, 40, 60))
+        x += w + rnd.randint(6, 30)
+    buf = io.BytesIO()
+    img.save(buf, format="PNG")
+    return buf.getvalue()
+
+
+def test_two_different_wide_logos_are_not_near_copies() -> None:
+    # Padding wide logos to squares made any two wordmarks hash as twins (mostly blank rows),
+    # which failed every in-house logo's trademark check against an unrelated competitor.
+    a, b = _wordmark(1), _wordmark(2)
+    sims = compare(a, {"other": b, "same": a})
+    assert next(s for s in sims if s.against == "same").too_similar
+    assert not next(s for s in sims if s.against == "other").too_similar

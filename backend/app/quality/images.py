@@ -16,18 +16,14 @@ SIMILAR_MAX_DISTANCE = 0.18  # normalized Hamming distance at or below this = to
 
 
 def _prepared(img: Image.Image) -> Image.Image:
-    """Flatten transparency onto white, trim uniform borders, pad to a square."""
+    """Flatten transparency onto white and trim uniform borders. Not padded to a square: a wide
+    wordmark would become mostly blank rows, and any two wide logos then hashed as near twins."""
     rgba = img.convert("RGBA")
     bg = Image.new("RGBA", rgba.size, (255, 255, 255, 255))
     flat = Image.alpha_composite(bg, rgba).convert("RGB")
     diff = ImageChops.difference(flat, Image.new("RGB", flat.size, (255, 255, 255)))
     box = diff.getbbox()
-    if box:
-        flat = flat.crop(box)
-    side = max(flat.size)
-    square = Image.new("RGB", (side, side), (255, 255, 255))
-    square.paste(flat, ((side - flat.width) // 2, (side - flat.height) // 2))
-    return square
+    return flat.crop(box) if box else flat
 
 
 def dhash(data: bytes, size: int = HASH_SIZE) -> int:
