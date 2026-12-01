@@ -25,7 +25,12 @@ TRADE_WORDS: tuple[tuple[str, str, str, str], ...] = (
     ("heating", "Heating", "Heating", r"heat|boiler|hvac|chauffage|heizung|climat|air con"),
     ("fencing", "Fencing", "Fencing", r"fenc|zaun|clôture|clotur|vallad"),
     ("roofing", "Roofing", "Roofing", r"roof|dachdeck|toitur|couvreur|tejad"),
-    ("garden", "Gardens", "Gardening", r"garden|landscap|lawn|tree|jardin|garten|tuin"),
+    (
+        "garden",
+        "Gardens",
+        "Gardening",
+        r"garden|landscap|lawn|tree|jardin|garten|tuin|florist|flower|fleur|blumen|floris",
+    ),
     ("cleaning", "Cleaning", "Cleaning", r"clean|nettoy|reinig|limpie|pulizi|hygien"),
     ("pest", "Pest control", "Pest control", r"\bpest|vermin|termite|rodent"),
     ("building", "Interiors", "Kitchens & bathrooms", r"kitchen fit|bathroom"),

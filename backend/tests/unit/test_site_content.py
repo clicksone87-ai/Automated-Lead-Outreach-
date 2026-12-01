@@ -13,6 +13,7 @@ from app.agents.website_builder.content import (
     build_content,
     find_phone,
     nav_pages,
+    page_trade,
     pick_variant,
     sections_for,
     town_of,
@@ -115,6 +116,14 @@ def test_trade_label_from_industry_key() -> None:
     assert trade_label("home_services", "Halifax Drainage Co") == "Plumbing"
     assert trade_label("roofer") == "Roofer"
     assert trade_label("restaurant", "Mahmiye") == "Restaurant"
+
+
+def test_page_trade_is_local_or_nothing() -> None:
+    assert page_trade("Pharmacy", "es") == "Farmacia"
+    assert page_trade("Pharmacy", "fr") == "Pharmacie"
+    assert page_trade("Company", "en") == ""  # says nothing about the business
+    assert page_trade("Roofing", "en") == "Roofing"
+    assert page_trade("Toys", "fr") == ""  # no French name known: no English word on the page
 
 
 def test_town_of_skips_street_lines_and_postcodes() -> None:

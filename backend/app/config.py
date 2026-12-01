@@ -216,6 +216,11 @@ class Settings(BaseSettings):
     sender_name: str = ""
     sender_business_name: str = ""
     portfolio_url: str = ""
+    # True facts about the agency that emails may state (the owner's own description).
+    agency_pitch: str = (
+        "Clicksone is a full-service digital agency with more than 140 services: websites, "
+        "redesigns, logos and branding, SEO, marketing and advertising."
+    )
 
     # Email verification: local (syntax + MX, free) | zerobounce
     email_verification_provider: str = "local"

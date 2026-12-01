@@ -122,3 +122,25 @@ h1, h2, h3 {
   }
   .highlight { background-size: 100% 100%; }
 }
+
+/* Hero brand panel and the closing call-to-action band: brand → accent gradients. */
+.brand-panel {
+  background:
+    radial-gradient(120% 80% at 100% 0%, color-mix(in srgb, var(--accent) 70%, transparent) 0%, transparent 55%),
+    linear-gradient(150deg, var(--brand) 0%, color-mix(in srgb, var(--brand) 55%, var(--ink)) 100%);
+}
+.cta-band {
+  background:
+    radial-gradient(90% 120% at 0% 100%, color-mix(in srgb, var(--accent) 55%, transparent) 0%, transparent 60%),
+    linear-gradient(120deg, var(--brand) 0%, color-mix(in srgb, var(--brand) 45%, var(--ink)) 100%);
+}
+@keyframes float-slow { 50% { transform: translateY(-6px) translateX(4px); } }
+.float-slow { animation: float-slow 7s ease-in-out 0.5s infinite; }
+.grid-lines {
+  background-image:
+    linear-gradient(to right, rgb(255 255 255 / 0.05) 1px, transparent 1px),
+    linear-gradient(to bottom, rgb(255 255 255 / 0.05) 1px, transparent 1px);
+  background-size: 56px 56px;
+  mask-image: radial-gradient(ellipse at 30% 30%, black 20%, transparent 75%);
+}
+@media (prefers-reduced-motion: reduce) { .float-slow { animation: none; } }

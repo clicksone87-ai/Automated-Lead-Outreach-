@@ -202,9 +202,11 @@ def _shade(colour: str, factor: float = 0.62) -> str:
     return f"#{int(r * factor):02x}{int(g * factor):02x}{int(b * factor):02x}"
 
 
-def _symbol(key: str, box: tuple[float, float, float], primary: str, accent: str) -> str:
+def _symbol(
+    key: str, box: tuple[float, float, float], primary: str, accent: str, white: str = WHITE
+) -> str:
     x, y, side = box
-    art = SYMBOLS[key].format(p=primary, a=accent, w=WHITE)
+    art = SYMBOLS[key].format(p=primary, a=accent, w=white)
     return f'<g transform="translate({x:.1f} {y:.1f}) scale({side / 48:.3f})">{art}</g>'
 
 
@@ -252,9 +254,14 @@ def _monogram(name: str, trade: str, primary: str, accent: str, uid: str) -> tup
     return _svg(badge + text, name), _svg(mark, name, "0 0 160 160")
 
 
-def _icon(name: str, key: str, trade: str, primary: str, accent: str) -> tuple[str, str]:
-    body = f'<circle cx="72" cy="80" r="56" fill="{primary}" fill-opacity="0.100"/>'
-    body += _symbol(key, (38, 46, 68), primary, accent)
+def _icon(
+    name: str, key: str, trade: str, primary: str, accent: str, *, uid: str
+) -> tuple[str, str]:
+    # A solid brand badge with the symbol reversed out in white reads as a finished mark; a
+    # pale disc behind a coloured symbol looked like a placeholder.
+    body = _badge(f"ic{uid}", primary, (16, 24, 112), 30)
+    body += f'<circle cx="114" cy="38" r="7" fill="{accent}"/>'
+    body += _symbol(key, (38, 46, 68), WHITE, accent, primary)
     lines = wrap(name)
     size = fit(lines, "bold", 232, 36)
     mid = 72 if trade else 80
@@ -262,8 +269,8 @@ def _icon(name: str, key: str, trade: str, primary: str, accent: str) -> tuple[s
     if trade:
         below = mid + size * 1.12 * len(lines) / 2 + 20
         body += lettering(trade.upper(), "medium", 12, (149, below), INK, spacing=4)
-    mark = f'<rect x="8" y="8" width="144" height="144" rx="36" fill="{primary}" fill-opacity="0.120"/>'
-    mark += _symbol(key, (32, 32, 96), primary, accent)
+    mark = _badge(f"im{uid}", primary, (8, 8, 144), 40)
+    mark += _symbol(key, (32, 32, 96), WHITE, accent, primary)
     return _svg(body, name), _svg(mark, name, "0 0 160 160")
 
 
@@ -288,7 +295,7 @@ def specs(
                      "Signature wordmark", "The name in confident lettering with one accent bar."),
         "monogram": (*_monogram(name, label, primary, accent, uid), "serif",
                      "Monogram badge", "The initials in a gradient badge beside an elegant serif name."),
-        "icon": (*_icon(name, trade.key, label, primary, accent), "bold",
+        "icon": (*_icon(name, trade.key, label, primary, accent, uid=uid), "bold",
                  "Trade symbol lockup", "A simple symbol of the trade next to the name."),
     }  # fmt: skip
     out: dict[str, StudioSpec] = {}

@@ -157,6 +157,40 @@ _UTILITY = re.compile(
 )
 
 
+# Map tags that say nothing about the business: better no label than "Company".
+GENERIC_TRADES = {"company", "general", "office", "shop", "yes", "business", "services", "other"}
+# The page is in the lead's language; the most common trade tags have a local name there.
+LOCAL_TRADES: dict[str, dict[str, str]] = {
+    "es": {"pharmacy": "Farmacia", "restaurant": "Restaurante", "cafe": "Cafetería", "bar": "Bar",
+           "bakery": "Panadería", "supermarket": "Supermercado", "hardware": "Ferretería",
+           "clinic": "Clínica", "dentist": "Dentista", "optician": "Óptica", "books": "Librería",
+           "beauty": "Belleza", "car services": "Taller", "car repair": "Taller",
+           "travel agency": "Agencia de viajes", "furniture": "Muebles", "clothes": "Moda",
+           "herbalist": "Herbolario", "medical supply": "Ortopedia", "doctors": "Consulta médica",
+           "fast food": "Comida rápida", "florist": "Floristería", "photo": "Fotografía",
+           "brewery": "Cervecería", "beverages": "Bebidas", "electronics": "Electrónica"},
+    "fr": {"pharmacy": "Pharmacie", "restaurant": "Restaurant", "cafe": "Café", "bar": "Bar",
+           "bakery": "Boulangerie", "supermarket": "Supermarché", "hardware": "Quincaillerie",
+           "clinic": "Clinique", "dentist": "Dentiste", "optician": "Opticien", "books": "Librairie",
+           "beauty": "Beauté", "car services": "Garage", "car repair": "Garage",
+           "travel agency": "Agence de voyages", "travel agent": "Agence de voyages",
+           "furniture": "Mobilier", "clothes": "Mode", "medical supply": "Matériel médical",
+           "doctors": "Cabinet médical", "fast food": "Restauration rapide", "florist": "Fleuriste",
+           "photo": "Photographie", "electronics": "Électronique", "computer": "Informatique"},
+}  # fmt: skip
+
+
+def page_trade(label: str, language: str) -> str:
+    """The trade as shown on a page in `language`: local name, or nothing for a meaningless or
+    untranslated tag (an English word on a French page reads as a mistake)."""
+    key = label.casefold().strip()
+    if key in GENERIC_TRADES:
+        return ""
+    if language == "en" or language not in LOCAL_TRADES:
+        return label if language == "en" else ""
+    return LOCAL_TRADES[language].get(key, "")
+
+
 def trade_label(trade: str, name: str = "", words: Iterable[str] = ()) -> str:
     """A human trade word for the page. An internal category key ('home_services') is resolved
     from the business's own name and copy, never guessed from the category alone."""
@@ -246,8 +280,11 @@ def build_content(
         "mode": mode,
         "business": {
             "name": facts.name,
-            "trade": trade_label(
-                facts.trade, facts.name, [copy.headline, *(s.title for s in copy.services)]
+            "trade": page_trade(
+                trade_label(
+                    facts.trade, facts.name, [copy.headline, *(s.title for s in copy.services)]
+                ),
+                facts.language,
             ),
             "phone": facts.phone,
             "email": facts.email,
