@@ -39,7 +39,6 @@ class MailboxAdapter(Protocol):
     is_mock: ClassVar[bool]
 
     async def fetch_unseen(self, folder: str, limit: int = 50) -> list[MailItem]: ...
-    async def mark_seen(self, folder: str, uids: list[str]) -> None: ...
 
 
 def parse_message(uid: str, raw: bytes) -> MailItem:
@@ -100,20 +99,8 @@ class ImapMailbox:
         finally:
             conn.logout()
 
-    def _mark_sync(self, folder: str, uids: list[str]) -> None:
-        if not uids:
-            return
-        conn = self._connect(folder)
-        try:
-            conn.uid("store", ",".join(uids), "+FLAGS", "(\\Seen)")
-        finally:
-            conn.logout()
-
     async def fetch_unseen(self, folder: str, limit: int = 50) -> list[MailItem]:
         return await asyncio.to_thread(self._fetch_sync, folder, limit)
-
-    async def mark_seen(self, folder: str, uids: list[str]) -> None:
-        await asyncio.to_thread(self._mark_sync, folder, uids)
 
 
 class MockMailbox:
@@ -124,13 +111,9 @@ class MockMailbox:
 
     def __init__(self, items: dict[str, list[MailItem]] | None = None) -> None:
         self.items = items or {}
-        self.seen: set[str] = set()
 
     async def fetch_unseen(self, folder: str, limit: int = 50) -> list[MailItem]:
-        return [m for m in self.items.get(folder, []) if m.uid not in self.seen][:limit]
-
-    async def mark_seen(self, folder: str, uids: list[str]) -> None:
-        self.seen.update(uids)
+        return self.items.get(folder, [])[:limit]
 
 
 class DisabledMailbox:
@@ -138,7 +121,4 @@ class DisabledMailbox:
     is_mock: ClassVar[bool] = False
 
     async def fetch_unseen(self, folder: str, limit: int = 50) -> list[MailItem]:
-        raise AdapterUnavailableError("Reply inbox (Gmail IMAP)", ("GMAIL_APP_PASSWORD",))
-
-    async def mark_seen(self, folder: str, uids: list[str]) -> None:
         raise AdapterUnavailableError("Reply inbox (Gmail IMAP)", ("GMAIL_APP_PASSWORD",))

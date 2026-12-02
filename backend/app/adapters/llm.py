@@ -91,18 +91,6 @@ def build_messages(request: LLMRequest, schema: type[BaseModel]) -> list[dict[st
     ]
 
 
-def estimate_cost(
-    messages: list[dict[str, Any]], price: ModelPrice, max_out: int, n_images: int
-) -> float:
-    chars = (
-        len(json.dumps(messages))
-        if n_images == 0
-        else sum(len(m["content"]) if isinstance(m["content"], str) else 2000 for m in messages)
-    )
-    in_tokens = chars / 3.5 + n_images * 1100
-    return (in_tokens * price.input_per_mtok + max_out * price.output_per_mtok) / 1_000_000
-
-
 class MockLLM:
     """Deterministic fixture LLM for tests and DEMO_MODE. Costs nothing."""
 

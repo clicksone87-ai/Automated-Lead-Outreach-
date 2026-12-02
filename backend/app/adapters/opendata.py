@@ -488,19 +488,3 @@ class CompaniesHouseSearch:
                 raw={"sic": item.get("sic_codes"), "created": item.get("date_of_creation")},
             ))  # fmt: skip
         return out
-
-
-GEOFABRIK_APPROVAL_MB = 300
-
-
-async def geofabrik_size_mb(
-    base_url: str, region_path: str, client: httpx.AsyncClient | None = None
-) -> float | None:
-    """Size of a Geofabrik extract (HEAD request only; nothing is downloaded)."""
-    c = client or httpx.AsyncClient(timeout=30, headers=UA)
-    resp = await c.head(
-        f"{base_url.rstrip('/')}/{region_path.strip('/')}-latest.osm.pbf", follow_redirects=True
-    )
-    if resp.status_code != 200 or not resp.headers.get("content-length"):
-        return None
-    return round(int(resp.headers["content-length"]) / 1_000_000, 1)

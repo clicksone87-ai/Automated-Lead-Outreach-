@@ -189,22 +189,6 @@ export function useManualOutreach(status = "pending") {
   });
 }
 
-export function useManualOutreachDone() {
-  const done = useInvalidate([["manual-outreach"], ["overview"], ["leads"]]);
-  return useMutation({
-    mutationFn: (id: string) =>
-      call<ManualOutreachItem>(`/api/manual-outreach/${id}/done`, {
-        method: "POST",
-        body: JSON.stringify({ done_by: "dashboard" }),
-      }),
-    onSuccess: () => {
-      toast.success("Manual outreach marked done");
-      done();
-    },
-    onError: (e: Error) => toast.error("Could not update manual outreach", { description: e.message }),
-  });
-}
-
 export function useManualOutreachSkip() {
   const done = useInvalidate([["manual-outreach"], ["overview"], ["leads"]]);
   return useMutation({

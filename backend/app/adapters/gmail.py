@@ -245,8 +245,5 @@ class GmailComposeLink:
         digest = hashlib.sha256(email.idempotency_key.encode()).hexdigest()[:32]
         return f"compose:{digest}"
 
-    def compose(self, to: str, subject: str, body: str) -> str:
-        return compose_url(self.sender, to, subject, body)
-
     async def status(self, provider_id: str) -> DeliveryEvent:
         return DeliveryEvent(provider_id=provider_id, status="sent")

@@ -38,13 +38,6 @@ export const FAMILY_INFO: Record<Family, FamilyInfo> = {
 };
 
 // Kept for existing imports.
-export const FAMILIES: Record<Family, string> = {
-  social: FAMILY_INFO.social.label,
-  google: FAMILY_INFO.google.label,
-  registry: FAMILY_INFO.registry.label,
-  other: FAMILY_INFO.other.label,
-};
-
 const FAMILY_SOURCES: Record<Family, string[]> = {
   social: ["social_providers", "social_instagram", "social_facebook", "scout_profiles", "social_reddit", "social_x", "reddit", "x", "meta"],
   google: ["search_api", "local_sites", "site_health"],

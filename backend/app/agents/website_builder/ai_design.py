@@ -13,7 +13,6 @@ import re
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
 
 from bs4 import BeautifulSoup, Comment, Tag
 
@@ -256,8 +255,3 @@ def relink_ribbons(site: Path, designs: list[str]) -> None:
             a.string = str(i)
             nav.append(a)
         page.write_text("<!DOCTYPE html>" + str(soup.html), encoding="utf-8")
-
-
-def describe(problems: list[str]) -> dict[str, Any]:
-    return {"name": "ai_design_facts", "passed": not problems,
-            "detail": "; ".join(problems[:5]) or "only verified facts"}  # fmt: skip
