@@ -6269,6 +6269,10 @@
             "type": "integer",
             "title": "Awaiting Approval"
           },
+          "gmail_drafts": {
+            "type": "integer",
+            "title": "Gmail Drafts"
+          },
           "inbox_count": {
             "type": "integer",
             "title": "Inbox Count"
@@ -6285,6 +6289,7 @@
           "leads_7d",
           "autonomy_stage",
           "awaiting_approval",
+          "gmail_drafts",
           "inbox_count"
         ],
         "title": "OverviewOut"

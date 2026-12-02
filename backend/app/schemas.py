@@ -257,6 +257,7 @@ class OverviewOut(BaseModel):
     leads_7d: int
     autonomy_stage: int
     awaiting_approval: int
+    gmail_drafts: int
     inbox_count: int
 
 

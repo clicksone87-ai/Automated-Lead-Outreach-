@@ -385,6 +385,7 @@ async def overview(session: AsyncSession) -> OverviewOut:
         leads_7d=int(leads_7d),
         autonomy_stage=rs.autonomy_stage,
         awaiting_approval=int(awaiting),
+        gmail_drafts=int(counts.get(LeadStatus.AWAITING_SEND, 0)),
         inbox_count=int(inbox),
     )
 

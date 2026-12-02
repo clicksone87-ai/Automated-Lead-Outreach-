@@ -1837,6 +1837,8 @@ export interface components {
             autonomy_stage: number;
             /** Awaiting Approval */
             awaiting_approval: number;
+            /** Gmail Drafts */
+            gmail_drafts: number;
             /** Inbox Count */
             inbox_count: number;
         };

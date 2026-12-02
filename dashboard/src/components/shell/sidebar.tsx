@@ -29,9 +29,14 @@ export function Sidebar({
   const pathname = usePathname();
   const { data: overview } = useOverview();
   const live = useLive();
+  // Counts beside the pages that hold work for a person; the highlighted ones need a decision.
   const badges: Record<string, number | undefined> = {
     "/leads": overview?.leads_today || undefined,
+    "/approvals": overview?.awaiting_approval || undefined,
+    "/gmail-outbox": overview?.gmail_drafts || undefined,
+    "/inbox": overview?.inbox_count || undefined,
   };
+  const urgent = new Set(["/approvals", "/inbox"]);
 
   return (
     <motion.aside
@@ -84,9 +89,19 @@ export function Sidebar({
                     />
                     {!collapsed && <span className="truncate">{item.label}</span>}
                     {!collapsed && badge ? (
-                      <span className="tabular ml-auto rounded-full bg-sidebar-active px-1.5 text-xs font-semibold text-sidebar-strong">
-                        {badge}
+                      <span
+                        className={cn(
+                          "tabular ml-auto rounded-full px-1.5 text-xs font-semibold",
+                          urgent.has(item.href)
+                            ? "bg-sidebar-accent text-sidebar"
+                            : "bg-sidebar-active text-sidebar-strong",
+                        )}
+                      >
+                        {badge > 999 ? "999+" : badge}
                       </span>
+                    ) : null}
+                    {collapsed && badge && urgent.has(item.href) ? (
+                      <span className="absolute right-3 top-1.5 size-2 rounded-full bg-sidebar-accent" aria-hidden />
                     ) : null}
                   </Link>
                 );
