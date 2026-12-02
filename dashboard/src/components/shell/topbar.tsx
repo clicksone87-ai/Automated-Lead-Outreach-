@@ -54,19 +54,19 @@ function HealthIndicator() {
 export function Topbar({ onOpenSearch, onOpenMobileNav }: { onOpenSearch: () => void; onOpenMobileNav: () => void }) {
   const { resolvedTheme, setTheme } = useTheme();
   return (
-    <header className="sticky top-0 z-30 flex h-16 items-center gap-2 border-b bg-background px-4 md:px-6">
+    <header className="sticky top-0 z-30 flex h-16 items-center gap-2 border-b border-border/70 bg-background/75 px-4 backdrop-blur-xl backdrop-saturate-150 md:px-6">
       <Button variant="ghost" size="icon" className="md:hidden" onClick={onOpenMobileNav} aria-label="Open navigation">
         <Menu className="size-4" />
       </Button>
       <button
         type="button"
         onClick={onOpenSearch}
-        className="group flex h-9 w-full min-w-0 max-w-sm cursor-pointer items-center gap-2 rounded-md border bg-surface-raised px-3 text-sm text-muted-foreground transition-colors hover:border-border-strong hover:text-foreground"
+        className="group flex h-9 w-full min-w-0 max-w-sm cursor-pointer items-center gap-2 rounded-lg border bg-surface-raised/80 px-3 text-sm text-muted-foreground shadow-xs transition-[color,border-color,box-shadow,max-width] duration-200 ease-out hover:border-primary/40 hover:text-foreground hover:shadow-glow focus-visible:max-w-md md:hover:max-w-md"
         aria-label="Search (Ctrl+K)"
       >
-        <Search className="size-3.5" aria-hidden />
+        <Search className="size-3.5 transition-transform duration-200 group-hover:scale-110 group-hover:text-primary" aria-hidden />
         <span className="truncate">Search leads, pages, actions…</span>
-        <kbd className="ml-auto hidden rounded border bg-background px-1.5 font-mono text-xs sm:inline">⌘K</kbd>
+        <kbd className="ml-auto hidden rounded border bg-background px-1.5 font-mono text-xs transition-colors group-hover:border-primary/40 group-hover:text-primary sm:inline">Ctrl K</kbd>
       </button>
       <div className="ml-auto flex shrink-0 items-center gap-1.5 sm:gap-2">
         <HealthIndicator />

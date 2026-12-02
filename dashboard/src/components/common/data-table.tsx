@@ -124,8 +124,8 @@ export function DataTable<T>({
                 onKeyDown={(e) => onKeyDown(e, row.original)}
                 aria-selected={selectedId === row.id}
                 className={cn(
-                  "cursor-pointer border-b last:border-0 outline-none transition-colors hover:bg-muted/50 focus-visible:bg-primary-soft/50",
-                  selectedId === row.id && "bg-primary-soft/60 hover:bg-primary-soft/70",
+                  "cursor-pointer border-b shadow-[inset_3px_0_0_transparent] last:border-0 outline-none transition-[background-color,box-shadow] duration-150 hover:bg-primary-soft/35 hover:shadow-[inset_3px_0_0_var(--primary)] focus-visible:bg-primary-soft/50",
+                  selectedId === row.id && "bg-primary-soft/60 shadow-[inset_3px_0_0_var(--primary)] hover:bg-primary-soft/70",
                 )}
               >
                 {row.getVisibleCells().map((cell) => (

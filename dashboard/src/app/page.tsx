@@ -45,11 +45,11 @@ export default function OverviewPage() {
       {overview.isError ? (
         <ErrorState error={overview.error} onRetry={() => overview.refetch()} />
       ) : (
-        <div className="space-y-6">
+        <div className="stagger space-y-6">
           {!o ? (
             <CardsSkeleton />
           ) : (
-            <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+            <div className="stagger grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
               <StatCard index={0} label="New leads today" value={o.leads_today} hint={`${o.leads_7d} in the last 7 days`} icon={UserPlus} />
               <StatCard
                 index={1}

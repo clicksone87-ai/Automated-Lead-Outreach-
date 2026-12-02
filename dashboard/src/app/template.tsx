@@ -1,4 +1,4 @@
-/** Pages switch instantly: an entrance animation on every route made navigation feel slow. */
+/** Every route fades up in 240 ms (CSS only, so the page is interactive at once). */
 export default function Template({ children }: { children: React.ReactNode }) {
-  return children;
+  return <div className="page-enter">{children}</div>;
 }

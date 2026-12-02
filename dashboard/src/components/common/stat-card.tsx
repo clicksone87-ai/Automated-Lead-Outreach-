@@ -23,14 +23,25 @@ export function StatCard({
   index?: number;
 }) {
   return (
-    <div data-index={index}>
-      <Panel className={cn("relative flex h-full flex-col gap-3 overflow-hidden p-5", className)} as="div">
+    <div data-index={index} className="group h-full">
+      <Panel
+        className={cn(
+          "relative flex h-full flex-col gap-3 overflow-hidden p-5 transition-[transform,box-shadow,border-color] duration-300 ease-out",
+          "hover:-translate-y-0.5 hover:border-primary/30",
+          // A brand hairline slides in along the top edge on hover.
+          "before:absolute before:inset-x-0 before:top-0 before:h-[2px] before:origin-left before:scale-x-0 before:bg-[image:var(--brand-gradient)] before:transition-transform before:duration-500 before:ease-out hover:before:scale-x-100",
+          className,
+        )}
+        as="div"
+      >
         <div className="flex items-center justify-between">
           <span className="text-sm font-medium text-muted-foreground">
             {label}
           </span>
           {Icon && (
-            <Icon className="size-4 text-muted-foreground" aria-hidden />
+            <span className="grid size-8 place-items-center rounded-lg bg-primary-soft text-primary-soft-foreground transition-transform duration-300 ease-[var(--ease-spring)] group-hover:-rotate-6 group-hover:scale-110">
+              <Icon className="size-4" aria-hidden />
+            </span>
           )}
         </div>
         <div className="tabular text-3xl font-semibold leading-none tracking-tight">

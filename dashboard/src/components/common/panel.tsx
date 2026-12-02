@@ -9,7 +9,10 @@ export function Panel({
 }: React.HTMLAttributes<HTMLElement> & { as?: "section" | "div" | "article" }) {
   return (
     <Tag
-      className={cn("rounded-xl border bg-card text-card-foreground shadow-soft", className)}
+      className={cn(
+        "rounded-xl border bg-card text-card-foreground shadow-soft transition-[box-shadow,border-color] duration-300 ease-out hover:border-border-strong/80 hover:shadow-elevated",
+        className,
+      )}
       {...props}
     >
       {children}

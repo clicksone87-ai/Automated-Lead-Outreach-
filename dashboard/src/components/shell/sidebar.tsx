@@ -43,7 +43,7 @@ export function Sidebar({
       animate={{ width: collapsed ? 68 : 248 }}
       transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
       className={cn(
-        "flex h-full shrink-0 flex-col border-r border-sidebar-border bg-sidebar text-sidebar-foreground",
+        "flex h-full shrink-0 flex-col border-r border-sidebar-border bg-sidebar bg-[image:var(--sidebar-gradient)] text-sidebar-foreground",
         className,
       )}
       aria-label="Main navigation"
@@ -70,30 +70,41 @@ export function Sidebar({
                     onClick={onNavigate}
                     aria-current={active ? "page" : undefined}
                     className={cn(
-                      "group relative flex h-9 items-center gap-3 rounded-lg px-2.5 text-sm font-medium transition-colors",
-                      "hover:bg-sidebar-active hover:text-sidebar-strong",
-                      active && "bg-sidebar-active text-sidebar-strong ring-1 ring-inset ring-white/[0.06]",
+                      "group relative flex h-9 items-center gap-3 rounded-lg px-2.5 text-sm font-medium transition-[background-color,color] duration-200",
+                      "hover:bg-sidebar-active/70 hover:text-sidebar-strong",
+                      active && "text-sidebar-strong",
                       collapsed && "justify-center px-0",
                     )}
                   >
                     {active && (
                       <motion.span
                         layoutId="nav-active"
-                        className="absolute inset-y-1.5 left-0 w-[3px] rounded-full bg-sidebar-accent"
-                        transition={{ duration: 0.25 }}
-                      />
+                        className="absolute inset-0 rounded-lg bg-[linear-gradient(90deg,color-mix(in_oklch,var(--sidebar-accent)_24%,transparent),color-mix(in_oklch,var(--sidebar-accent)_6%,transparent))] ring-1 ring-inset ring-white/[0.07]"
+                        transition={{ type: "spring", stiffness: 420, damping: 34 }}
+                      >
+                        <span className="absolute inset-y-1.5 left-0 w-[3px] rounded-full bg-sidebar-accent shadow-[0_0_12px_var(--sidebar-accent)]" />
+                      </motion.span>
                     )}
                     <item.icon
-                      className={cn("size-4 shrink-0 transition-colors", active ? "text-sidebar-accent" : "text-sidebar-muted group-hover:text-sidebar-strong")}
+                      className={cn(
+                        "relative size-4 shrink-0 transition-[color,transform] duration-200 ease-out group-hover:scale-110",
+                        !collapsed && "group-hover:translate-x-0.5",
+                        active ? "text-sidebar-accent" : "text-sidebar-muted group-hover:text-sidebar-strong",
+                      )}
                       aria-hidden
                     />
-                    {!collapsed && <span className="truncate">{item.label}</span>}
+                    {!collapsed && (
+                      <span className="relative truncate transition-transform duration-200 ease-out group-hover:translate-x-0.5">
+                        {item.label}
+                      </span>
+                    )}
                     {!collapsed && badge ? (
                       <span
+                        key={badge}
                         className={cn(
-                          "tabular ml-auto rounded-full px-1.5 text-xs font-semibold",
+                          "tabular relative ml-auto animate-pop rounded-full px-1.5 text-xs font-semibold",
                           urgent.has(item.href)
-                            ? "bg-sidebar-accent text-sidebar"
+                            ? "bg-sidebar-accent text-sidebar shadow-[0_0_10px_-2px_var(--sidebar-accent)]"
                             : "bg-sidebar-active text-sidebar-strong",
                         )}
                       >
@@ -101,7 +112,10 @@ export function Sidebar({
                       </span>
                     ) : null}
                     {collapsed && badge && urgent.has(item.href) ? (
-                      <span className="absolute right-3 top-1.5 size-2 rounded-full bg-sidebar-accent" aria-hidden />
+                      <span className="absolute right-3 top-1.5 flex size-2" aria-hidden>
+                        <span className="absolute inline-flex size-full animate-ping rounded-full bg-sidebar-accent opacity-60" />
+                        <span className="relative inline-flex size-2 rounded-full bg-sidebar-accent" />
+                      </span>
                     ) : null}
                   </Link>
                 );
@@ -129,12 +143,18 @@ export function Sidebar({
             type="button"
             onClick={onToggle}
             className={cn(
-              "flex h-8 w-full items-center gap-2 rounded-lg px-2.5 text-xs font-medium text-sidebar-muted transition-colors hover:bg-sidebar-active hover:text-sidebar-strong",
+              "group flex h-8 w-full items-center gap-2 rounded-lg px-2.5 text-xs font-medium text-sidebar-muted transition-colors duration-200 hover:bg-sidebar-active/70 hover:text-sidebar-strong",
               collapsed && "justify-center px-0",
             )}
             aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
           >
-            <ChevronsLeft className={cn("size-4 transition-transform", collapsed && "rotate-180")} aria-hidden />
+            <ChevronsLeft
+              className={cn(
+                "size-4 transition-transform duration-300 ease-out",
+                collapsed ? "rotate-180 group-hover:translate-x-0.5" : "group-hover:-translate-x-0.5",
+              )}
+              aria-hidden
+            />
             {!collapsed && <span>Collapse</span>}
             {!collapsed && <kbd className="ml-auto rounded border border-sidebar-border px-1 font-mono text-xs">[</kbd>}
           </button>

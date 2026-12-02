@@ -77,7 +77,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   }, [router, toggle]);
 
   return (
-    <div className="flex h-dvh overflow-hidden bg-background">
+    <div className="app-bg flex h-dvh overflow-hidden">
       <a
         href="#main"
         className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-50 focus:rounded-md focus:bg-primary focus:px-3 focus:py-2 focus:text-primary-foreground"
@@ -88,7 +88,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <Sheet open={mobileOpen} onOpenChange={setMobileOpen}>
         <SheetContent
           side="left"
-          className="w-[260px] border-r-0 bg-sidebar p-0 [&>button]:text-sidebar-strong [&>button]:ring-offset-sidebar [&>button]:data-[state=open]:bg-sidebar-active"
+          className="w-[260px] border-r-0 bg-sidebar bg-[image:var(--sidebar-gradient)] p-0 [&>button]:text-sidebar-strong [&>button]:ring-offset-sidebar [&>button]:data-[state=open]:bg-sidebar-active"
         >
           <SheetTitle className="sr-only">Navigation</SheetTitle>
           <Sidebar collapsed={false} onNavigate={() => setMobileOpen(false)} className="w-full border-r-0" />
