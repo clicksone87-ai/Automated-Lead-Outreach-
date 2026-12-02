@@ -15,8 +15,9 @@ from lingua import Language, LanguageDetectorBuilder
 
 from app.services.dedup import tld_extract
 
-# Languages we can detect (the 16 V2 draft languages). Leads in anything other than enabled
-# languages get parked.
+# The 16 draft languages plus the other languages common in our worldwide markets. Without
+# the extra ones a detector limited to 16 forces e.g. Turkish text into Swedish; detected
+# languages without templates are written in English by the Requirements agent.
 _DETECTABLE = [
     Language.ENGLISH,
     Language.GERMAN,
@@ -34,25 +35,34 @@ _DETECTABLE = [
     Language.ROMANIAN,
     Language.GREEK,
     Language.HUNGARIAN,
+    Language.TURKISH,
+    Language.RUSSIAN,
+    Language.UKRAINIAN,
+    Language.ARABIC,
+    Language.PERSIAN,
+    Language.HEBREW,
+    Language.INDONESIAN,
+    Language.MALAY,
+    Language.VIETNAMESE,
+    Language.THAI,
+    Language.JAPANESE,
+    Language.CHINESE,
+    Language.KOREAN,
+    Language.CROATIAN,
+    Language.SERBIAN,
+    Language.SLOVAK,
+    Language.SLOVENE,
+    Language.BULGARIAN,
+    Language.ESTONIAN,
+    Language.LATVIAN,
+    Language.LITHUANIAN,
+    Language.CATALAN,
+    Language.AFRIKAANS,
+    Language.TAGALOG,
+    Language.SWAHILI,
+    Language.ALBANIAN,
 ]
-_ISO = {
-    Language.ENGLISH: "en",
-    Language.GERMAN: "de",
-    Language.FRENCH: "fr",
-    Language.SPANISH: "es",
-    Language.ITALIAN: "it",
-    Language.DUTCH: "nl",
-    Language.PORTUGUESE: "pt",
-    Language.POLISH: "pl",
-    Language.SWEDISH: "sv",
-    Language.DANISH: "da",
-    Language.BOKMAL: "nb",
-    Language.FINNISH: "fi",
-    Language.CZECH: "cs",
-    Language.ROMANIAN: "ro",
-    Language.GREEK: "el",
-    Language.HUNGARIAN: "hu",
-}
+_ISO = {lang: lang.iso_code_639_1.name.lower() for lang in _DETECTABLE}
 
 TLD_COUNTRY = {
     "uk": "GB",

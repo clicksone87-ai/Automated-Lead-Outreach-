@@ -84,7 +84,8 @@ class RuntimeSettings(BaseModel):
     # (free: no Gemini or search credits); 0 = off
     asset_backfill_daily_limit: int = Field(default=150, ge=0, le=1000)
     # Heavy lane (logos, website preview, full audit): leads picked per day, minimum intent
-    heavy_lane_daily_limit: int = Field(default=10, ge=0, le=200)
+    # One heavy job runs at a time (memory), about 2 minutes per lead, so ~700 a day at most.
+    heavy_lane_daily_limit: int = Field(default=10, ge=0, le=1000)
     heavy_lane_min_score: int = Field(default=60, ge=0, le=100)
     # Prefilter: oldest post (hours) worth acting on, per source family ("default" for the rest)
     max_post_age_hours: dict[str, int] = Field(

@@ -93,6 +93,16 @@ def test_language_detection() -> None:
     assert detect_language("short")[0] is None
 
 
+def test_language_detection_outside_the_draft_languages() -> None:
+    # Turkish used to come out as Swedish when only the 16 draft languages were known.
+    turkish = (
+        "Beşiktaş 1 Nolu Aile Sağlık Merkezi, "  # noqa: RUF001 - Turkish dotless i
+        "hastalarımıza en iyi hizmeti sunuyoruz"  # noqa: RUF001
+    )
+    assert detect_language(turkish)[0] == "tr"
+    assert detect_language("Мы ищем дизайнера для нового сайта нашей компании.")[0] == "ru"
+
+
 def test_guess_locale_prefers_strong_signals() -> None:
     guess = guess_locale(
         text="Need a website for my plumbing company in Leeds",

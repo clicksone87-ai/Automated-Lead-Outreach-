@@ -18,6 +18,7 @@ from app.db.models import Audit, Brief, Business, Evidence, Lead, LeadStatus
 from app.db.session import session_scope
 from app.orchestrator import runs
 from app.orchestrator.agents import AgentContext
+from app.orchestrator.quota import FreeQuotaExceededError
 
 pytestmark = [pytest.mark.db, pytest.mark.usefixtures("db")]
 
@@ -96,10 +97,16 @@ async def _lead(agents: list[str]) -> uuid.UUID:
         return lead.id
 
 
-async def _run(lead_id: uuid.UUID) -> object:
+async def _run(lead_id: uuid.UUID, *, quota_out: bool = False) -> object:
     settings = _settings()
     adapters = build_adapters(settings)
     adapters.fetcher = _fetcher()
+    if quota_out:
+
+        async def out_of_quota(*_a: object, **_k: object) -> object:
+            raise FreeQuotaExceededError("gemini:daily(server)", 0, 0, 1)
+
+        adapters.llm.structured = out_of_quota  # type: ignore[method-assign]
     agent = AuditAgent(
         browser_factory=lambda: GuardedBrowser(fulfill={SITE: (200, "text/html", HOME)})
     )
@@ -235,6 +242,18 @@ async def test_unreachable_site_is_a_critical_finding_with_evidence() -> None:
         ev = await s.get(Evidence, uuid.UUID(audit.findings[0]["evidence_id"]))
         assert ev is not None and "ConnectError" in ev.data["error"]
         assert (await s.execute(select(Business))).scalar_one().site_status == "unreachable"
+
+
+async def test_used_up_free_quota_drops_only_the_design_critique() -> None:
+    lead_id = await _lead(["contact_enrichment", "audit", "proposal"])
+    outcome = await _run(lead_id, quota_out=True)
+    assert outcome.proceed, outcome.reason  # type: ignore[attr-defined]
+    assert outcome.status == LeadStatus.AUDITED  # type: ignore[attr-defined]
+    async with session_scope() as s:
+        audit = (await s.execute(select(Audit).where(Audit.lead_id == lead_id))).scalar_one()
+        checks = {f["check"] for f in audit.findings}
+        assert {"viewport_missing", "broken_links", "perf_low"} <= checks
+        assert not any(c.startswith("design_") for c in checks)
 
 
 async def test_audit_skipped_when_brief_does_not_need_it() -> None:

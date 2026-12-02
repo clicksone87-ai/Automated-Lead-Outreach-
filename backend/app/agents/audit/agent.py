@@ -36,6 +36,7 @@ from app.agents.audit.schemas import Competitor, DesignCritique
 from app.agents.discovery.proactive_triggers.signals import classify_site, link_is_broken
 from app.db.models import Audit, Brief, Business, EvidenceKind, Lead, LeadStatus
 from app.orchestrator.agents import AgentContext, AgentOutcome, register
+from app.orchestrator.quota import FreeQuotaExceededError
 from app.orchestrator.runs import TransientAgentError
 from app.policy.engine import PolicyEngine
 from app.services import evidence
@@ -506,6 +507,11 @@ class AuditAgent:
                 DesignCritique,
             )
         except AdapterUnavailableError:
+            return None
+        except FreeQuotaExceededError as exc:
+            # The rest of the audit (speed, SEO, links, accessibility) needs no LLM, so a used-up
+            # free quota drops only the design critique instead of pausing the whole audit.
+            logger.info("design critique skipped for %s: %s", lead.id, exc)
             return None
         if ctx.adapters.llm.is_mock:
             _mark_mock(lead, "openai")
