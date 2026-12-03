@@ -13,6 +13,7 @@ import re
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 from bs4 import BeautifulSoup, Comment, Tag
 
@@ -124,9 +125,39 @@ def style_for(lead_id: str, trade_key: str, logo_family: str = "") -> Style:
     return Style(direction, heading, body)
 
 
+PHOTO_USE = {
+    "hero": "the hero: large and dominant (a big rounded image beside the headline, or full "
+    "width behind it with a dark gradient overlay so the text stays readable)",
+    "work": "the services or why-choose-us section, as a tall image beside the content",
+    "detail": "a smaller accent image (inside a service card or the process section)",
+    "space": "the about section or a wide image band before the closing call to action",
+}
+
+
+def _photo_brief(photos: list[Any]) -> str:
+    if not photos:
+        return (
+            "- No photographs are available: build the hero visual from a rich inline SVG "
+            "scene of this trade's work (many shapes, depth, the brand colours).\n"
+        )
+    lines = "\n".join(
+        f'  <img src="photo:{p.slot}" alt="{p.alt}">  ({p.width}x{p.height}) for '
+        f"{PHOTO_USE.get(p.slot, 'a section')}"
+        for p in photos
+    )
+    return (
+        "- PHOTOGRAPHS (real photos, already downloaded for you): use every one of them, each "
+        "exactly once, with exactly these tags (you may add class and style; the src must stay "
+        "as written, no other <img> and no CSS background images):\n"
+        f"{lines}\n"
+        "  Show them with object-fit: cover, generous sizes, rounded corners (16-28px) or full "
+        "bleed, and soft shadows. The page must feel photographic and full, not empty.\n"
+    )
+
+
 def design_task(
     facts: SiteFacts, copy: SiteCopy, *, colours: list[str], fonts: list[str], has_logo: bool,
-    style: Style | None = None,
+    style: Style | None = None, photos: list[Any] | None = None,
 ) -> str:  # fmt: skip
     style = style or style_for(facts.name, "")
     services = "\n".join(f"- {s.title}: {s.description}" for s in copy.services)
@@ -166,13 +197,14 @@ def design_task(
         "closing call to action, contact (id=contact), footer.\n"
         "- Calls to action link to tel: or mailto: with exactly the details above, or to "
         "#contact.\n"
-        "- Fully responsive (mobile first, CSS grid/flex, media queries), accessible contrast "
+        + _photo_brief(photos or [])
+        + "- Fully responsive (mobile first, CSS grid/flex, media queries), accessible contrast "
         "(4.5:1 for text), semantic HTML, one <h1>, a consistent 8px spacing scale. Rich visual "
-        "design: a two-column hero on desktop whose inline SVG illustration takes at least 40% "
-        "of the width and is detailed (a real scene of this trade's work built from many "
-        "shapes, with depth and the brand colours, never a single small icon), icons drawn in "
-        "inline SVG, purposeful shadows, generous spacing, hover and focus states on every "
-        "link and button.\n"
+        "design: a hero that fills the first screen (min-height about 88vh on desktop) with "
+        "layered floating cards over or beside the photo (the services, the area served, a "
+        "call button), icons drawn in inline SVG, purposeful shadows, generous spacing, hover "
+        "and focus states on every link and button. Every section must be visually complete: "
+        "no large empty areas, no lone card in a row, balanced grids.\n"
         "- Motion: tasteful CSS only (@keyframes, transitions): a slow floating or drawing "
         "movement in the hero illustration, buttons and cards that lift on hover. Everything "
         "must be fully visible without animation (never start content at opacity 0), and wrap "
@@ -188,9 +220,45 @@ def _clean_css(css: str) -> str:
     return _CSS_EXPRESSION.sub("", css)
 
 
+PHOTO_TAG = "x-photo"
+# Written before each photo path, then replaced per page: "" for the home page, "../../" for
+# design/ai/ (relative paths work both on the local preview host and behind the tunnel).
+PHOTO_BASE = "__PHOTO_BASE__/"
+
+
+def _keep_photos(soup: BeautifulSoup, photos: dict[str, tuple[str, str]]) -> None:
+    """<img src="photo:SLOT"> for a photo we downloaded becomes a placeholder the cleaner
+    leaves alone; every other image is removed with the rest."""
+    for img in soup.find_all("img"):
+        src = str(img.get("src") or "").strip()
+        slot = src.split(":", 1)[1].strip() if src.lower().startswith("photo:") else ""
+        if slot not in photos:
+            continue
+        keep = soup.new_tag(PHOTO_TAG)
+        keep["data-slot"] = slot
+        for attr in ("class", "style", "width", "height", "alt"):
+            if img.get(attr):
+                keep[attr] = img[attr]
+        img.replace_with(keep)
+
+
+def _place_photos(soup: BeautifulSoup, photos: dict[str, tuple[str, str]]) -> None:
+    """The placeholders become real <img> tags pointing at our downloaded files."""
+    for el in soup.find_all(PHOTO_TAG):
+        slot = str(el["data-slot"])
+        file, alt = photos[slot]
+        el.name = "img"
+        el["src"] = PHOTO_BASE + file
+        el["alt"] = str(el.get("alt") or alt)
+        # Four photos at most: all load at once, so the full-page screenshot shows every one.
+        el["loading"] = "eager"
+        del el["data-slot"]
+
+
 def sanitize_page(
-    raw: str, *, logo_svg: str, title: str, banner: str, description: str = "", lang: str = ""
-) -> str:
+    raw: str, *, logo_svg: str, title: str, banner: str, description: str = "", lang: str = "",
+    photos: dict[str, tuple[str, str]] | None = None,
+) -> str:  # fmt: skip
     """Strip everything active or external, then add the logo, noindex and the preview banner,
     and the description and language from the verified copy (every model <meta> is removed)."""
     m = re.search(r"<!doctype html[\s\S]*</html>|<html[\s\S]*</html>", raw, re.I)
@@ -201,6 +269,7 @@ def sanitize_page(
     soup = BeautifulSoup(text, "lxml")
     for c in soup.find_all(string=lambda s: isinstance(s, Comment)):
         c.extract()
+    _keep_photos(soup, photos or {})
     for name in _REMOVE_TAGS:
         for el in soup.find_all(name):
             el.decompose()
@@ -244,6 +313,7 @@ def sanitize_page(
         head.insert(0, BeautifulSoup(tag_html, "html.parser"))
     if lang:
         soup.html["lang"] = lang
+    _place_photos(soup, photos or {})
     slot = soup.select_one("[data-logo-slot]")
     if slot is not None:
         if logo_svg:
@@ -326,6 +396,7 @@ def build_page(
     agency: str,
     designs: list[str],
     faces: list[str] | None = None,
+    photos: list[Any] | None = None,
 ) -> AiPage:
     page = sanitize_page(
         raw,
@@ -334,13 +405,29 @@ def build_page(
         description=copy.seo_description,
         lang=facts.language,
         banner=banner_html(notice, agency, designs),
+        photos={p.slot: (p.file, p.alt) for p in photos or []},
     )
     problems = fact_problems(page, facts, copy)
     if faces:
         # Trusted code adds the fonts after cleaning (the cleaner strips every url()).
         fonts = f"<style>{typefaces.css_font_faces(faces)}</style>"
         page = page.replace("</head>", fonts + "</head>", 1)
+    credits = [p.credit for p in photos or [] if p.credit]
+    if credits:  # the licence of these photos asks for a credit
+        line = html_lib.escape("Photos: " + "; ".join(credits))
+        page = page.replace(
+            "</body>",
+            f'<p data-photo-credits="" style="margin:0;padding:10px 16px;text-align:center;'
+            f'font:12px/1.5 system-ui,sans-serif;color:#6b7280;background:#f9fafb">{line}</p>'
+            "</body>",
+            1,
+        )
     return AiPage(page, problems)
+
+
+def for_location(html: str, prefix: str) -> str:
+    """The page with its photo paths relative to where it is saved ("" or "../../")."""
+    return html.replace(PHOTO_BASE, prefix)
 
 
 def relink_ribbons(site: Path, designs: list[str]) -> None:

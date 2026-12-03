@@ -281,10 +281,12 @@ class GeminiLLM:
         request: LLMRequest,
         schema: type[BaseModel] | None,
         body: dict[str, Any],
+        skip: frozenset[str] = frozenset(),
     ) -> dict[str, Any]:
+        """The first model that answers; the answer carries the model's name in "_model"."""
         # Primary model for this kind, configured fallbacks, then the fast text model last.
         models = [self._models[request.kind], *self._fallbacks, self._models["text"]]
-        seen: list[str] = []
+        seen: list[str] = list(skip)
         last: Exception | None = None
         exhausted = 0
         for model in models:
@@ -295,17 +297,19 @@ class GeminiLLM:
                 exhausted += 1
                 continue
             try:
-                return await self._post(session, model, body, request)
+                data = await self._post(session, model, body, request)
             except _SchemaRejectedError:
                 # Older/other models may reject the JSON-Schema field: put the schema in the prompt.
                 assert schema is not None  # only structured bodies carry a schema
                 body = self.build_body(request, schema, with_schema=False)
-                return await self._post(session, model, body, request)
+                data = await self._post(session, model, body, request)
             except (GeminiUnavailableError, httpx.TimeoutException, httpx.TransportError) as exc:
                 logger.warning("gemini %s unavailable (%s); trying next model", model, exc)
                 exhausted += isinstance(exc, GeminiModelExhaustedError)
                 last = exc
-        if exhausted == len(seen):
+                continue
+            return {**data, "_model": model}
+        if exhausted == len(seen) - len(skip):
             # Every model is at Google's own daily limit: the LLM fallback (Groq) takes text.
             raise FreeQuotaExceededError("gemini:daily(server)", 0, 0, 1)
         raise GeminiUnavailableError(f"all Gemini models failed: {last}")
@@ -393,11 +397,22 @@ class GeminiLLM:
         }
         if system:
             body["systemInstruction"] = {"parts": [{"text": system}]}
-        payload = await self._generate(session, request, None, body)
-        cand = (payload.get("candidates") or [{}])[0]
-        if cand.get("finishReason") == "MAX_TOKENS":
-            raise LLMOutputError("gemini ran out of output tokens")
-        return self.extract_text(payload)
+        tried: set[str] = set()
+        last: LLMOutputError | None = None
+        for _attempt in range(3):
+            # A model that returns nothing (it happens on the free tier) or runs out of room
+            # is skipped and the next one designs the page.
+            payload = await self._generate(session, request, None, body, frozenset(tried))
+            tried.add(str(payload.get("_model", "")))
+            cand = (payload.get("candidates") or [{}])[0]
+            try:
+                if cand.get("finishReason") == "MAX_TOKENS":
+                    raise LLMOutputError("gemini ran out of output tokens")
+                return self.extract_text(payload)
+            except LLMOutputError as exc:
+                logger.warning("gemini %s gave no usable page: %s", payload.get("_model"), exc)
+                last = exc
+        raise last or LLMOutputError("gemini gave no usable page")
 
 
 class GeminiDesigner:

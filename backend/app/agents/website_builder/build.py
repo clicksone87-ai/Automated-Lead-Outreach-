@@ -263,18 +263,22 @@ async def _git_commit(work: Path, content: dict[str, Any]) -> str | None:
 # ── preview tests ────────────────────────────────────────────────────────────
 
 
-def site_fixtures(site: Path) -> dict[str, tuple[int, str, str]]:
+def site_fixtures(site: Path) -> dict[str, tuple[int, str, str | bytes]]:
     """Every built file as a fulfil-able response at PREVIEW_ORIGIN (no network at all)."""
-    out: dict[str, tuple[int, str, str]] = {}
+    out: dict[str, tuple[int, str, str | bytes]] = {}
     for f in site.rglob("*"):
         if not f.is_file() or f.stat().st_size > 5_000_000:
             continue
         rel = f.relative_to(site).as_posix()
         ctype = mimetypes.guess_type(f.name)[0] or "application/octet-stream"
-        try:
-            body = f.read_text(encoding="utf-8")
-        except UnicodeDecodeError:
-            continue  # binary assets are not needed for the checks
+        body: str | bytes
+        if ctype.startswith("image/") and not ctype.endswith("svg+xml"):
+            body = f.read_bytes()  # the page's photos must show in the screenshots
+        else:
+            try:
+                body = f.read_text(encoding="utf-8")
+            except UnicodeDecodeError:
+                continue  # other binary assets are not needed for the checks
         url = f"{PREVIEW_ORIGIN}/{rel}"
         out[url] = (200, ctype, body)
         if rel.endswith("index.html"):

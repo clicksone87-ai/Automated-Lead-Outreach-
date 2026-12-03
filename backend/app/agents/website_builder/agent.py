@@ -7,11 +7,13 @@ Redesigns keep the original page structure and reuse only the client's own publi
 from __future__ import annotations
 
 import logging
+import shutil
 import uuid
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, ClassVar
 
+from pydantic import BaseModel, Field
 from sqlalchemy import select
 
 from app.adapters.llm import LLMOutputError, LLMRequest, spare_primary
@@ -52,13 +54,22 @@ from app.orchestrator.budget import BudgetExceededError
 from app.orchestrator.errors import TransientAgentError
 from app.orchestrator.steps import FREE_ASSETS
 from app.policy.engine import PolicyEngine
-from app.services import design_library, runtime_settings
+from app.services import design_library, runtime_settings, stock_photos
 from app.services.email_links import preview_id_for, preview_url
 from app.services.not_useful import NotUsefulReason
 from app.services.not_useful_leads import stop
 
 logger = logging.getLogger(__name__)
 TEMPLATE = "trades"
+
+
+class PhotoPick(BaseModel):
+    place: str = Field(description="hero, work, detail or space")
+    number: int = Field(ge=0, le=8, description="The chosen photo's number; 0 when none fits.")
+
+
+class PhotoPicks(BaseModel):
+    picks: list[PhotoPick] = Field(max_length=4)
 
 
 def _rel(path: Path, root: Path) -> str:
@@ -69,9 +80,13 @@ class WebsiteBuilderAgent:
     name: ClassVar[str] = "website_builder"
     expensive: ClassVar[bool] = True
 
-    def __init__(self, builder: Any = build_site, tester: Any = run_preview_tests) -> None:
+    def __init__(
+        self, builder: Any = build_site, tester: Any = run_preview_tests,
+        photo_finder: Any = stock_photos.photos_for,
+    ) -> None:  # fmt: skip
         self._build = builder
         self._test = tester
+        self._photos = photo_finder
 
     async def run(self, ctx: AgentContext, lead_id: uuid.UUID) -> AgentOutcome:
         s = ctx.session
@@ -242,6 +257,10 @@ class WebsiteBuilderAgent:
     ) -> dict[str, Any]:  # fmt: skip
         """The design model's full page becomes the preview's home page (the templates stay as
         designs 2–4). Any failure, or a page that shows unverified facts, keeps the templates."""
+        # A page and photos from an earlier run must never outlive a failed redesign (the
+        # served folder is not always emptied on a Windows bind mount).
+        shutil.rmtree(site / "design" / "ai", ignore_errors=True)
+        shutil.rmtree(site / "images", ignore_errors=True)
         designer = ctx.adapters.designer
         if designer is None or not ctx.settings.ai_website_design:
             return {"used": False, "reason": "no design model configured"}
@@ -261,9 +280,17 @@ class WebsiteBuilderAgent:
             categories=("dark", *mood_web) if dark else mood_web,
             tone="dark" if dark else "light",
         )  # fmt: skip
+        # Real photographs for the trade (free stock, saved inside the preview).
+        pexels = ctx.settings.pexels_api_key
+        photos = await self._photos(
+            ctx.session, site, trade_key=trade.key, seed=str(lead.id),
+            pexels_key=pexels.get_secret_value() if pexels else "",
+            judge=self._photo_judge(ctx, lead, trade.noun or trade.label or facts.trade),
+        )  # fmt: skip
         task = ai_design.design_task(
-            facts, copy, colours=colours, fonts=fonts, has_logo=bool(logo_svg), style=style
-        )
+            facts, copy, colours=colours, fonts=fonts, has_logo=bool(logo_svg), style=style,
+            photos=photos,
+        )  # fmt: skip
         designs = ["ai", *VARIANTS]
         problems: list[str] = []
         # A page that shows a detail we do not have (a placeholder phone number, say) is
@@ -288,7 +315,7 @@ class WebsiteBuilderAgent:
                 page = ai_design.build_page(
                     raw, facts=facts, copy=copy, logo_svg=logo_svg,
                     notice=content["preview"]["notice"], agency=content["preview"]["agency"],
-                    designs=designs, faces=style.faces,
+                    designs=designs, faces=style.faces, photos=photos,
                 )  # fmt: skip
             except (BudgetExceededError, TransientAgentError, LLMOutputError, ValueError) as exc:
                 logger.info("AI website design skipped for %s: %s", lead.id, exc)
@@ -302,11 +329,44 @@ class WebsiteBuilderAgent:
             return {"used": False, "reason": "unverified facts", "problems": problems[:10]}
         home = site / "index.html"
         (site / "design" / "ai").mkdir(parents=True, exist_ok=True)
-        (site / "design" / "ai" / "index.html").write_text(page.html, encoding="utf-8")
-        home.write_text(page.html, encoding="utf-8")
+        (site / "design" / "ai" / "index.html").write_text(
+            ai_design.for_location(page.html, "../../"), encoding="utf-8"
+        )
+        home.write_text(ai_design.for_location(page.html, ""), encoding="utf-8")
         ai_design.relink_ribbons(site, designs)
         return {"used": True, "designer": getattr(designer, "name", "design model"),
-                "direction": style.direction, "fonts": [style.heading.family, style.body.family]}  # fmt: skip
+                "direction": style.direction, "fonts": [style.heading.family, style.body.family],
+                "photos": [{"slot": p.slot, "license": p.license, "credit": p.credit}
+                           for p in photos]}  # fmt: skip
+
+    def _photo_judge(self, ctx: AgentContext, lead: Lead, trade: str) -> Any:
+        """The vision model picks, per place on the page, the candidate photo that really fits
+        this business (one request with one contact sheet)."""
+
+        async def judge(sheet: bytes, counts: dict[str, int]) -> dict[str, int]:
+            rows = "\n".join(f"- {slot}: photos 1 to {n}" for slot, n in counts.items())
+            picks = await ctx.adapters.llm.structured(
+                ctx.session,
+                LLMRequest(
+                    agent=self.name, kind="vision", images=[sheet], lead_id=lead.id,
+                    system="You choose stock photos for a small business website. Be strict.",
+                    task=(
+                        f"The website is for a {trade} business. The image shows candidate photos "
+                        f"in rows, each labelled with its place and number:\n{rows}\n"
+                        "For each place pick the number of the photo that clearly fits this "
+                        "business and looks professional and modern (hero: the main, most "
+                        "inviting photo; work: the work or the people doing it; detail: a close-up "
+                        "of the trade; space: a finished room, building or result). Answer 0 for "
+                        "a place where no photo fits (unrelated subjects, old or dated photos, "
+                        "medical or laboratory scenes for a non-medical trade, text or logos)."
+                    ),
+                    max_output_tokens=400,
+                ),
+                PhotoPicks,
+            )  # fmt: skip
+            return {p.place: p.number for p in picks.picks}
+
+        return judge
 
     @staticmethod
     def _preview_url(ctx: AgentContext, preview_id: str) -> str:

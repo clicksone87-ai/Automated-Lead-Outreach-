@@ -75,7 +75,9 @@ class Settings(BaseSettings):
     gemini_text_model: str = "gemini-3.5-flash-lite"
     gemini_vision_model: str = "gemini-3.5-flash-lite"
     gemini_logo_model: str = "gemini-3.5-flash"
-    gemini_fallback_models: str = "gemini-3.5-flash,gemini-3.8-flash"
+    gemini_fallback_models: str = (
+        "gemini-3.5-flash,gemini-3.8-flash,gemini-3.7-flash,gemini-3.6-flash,gemini-3-flash-preview"
+    )
     gemini_rpm: int = Field(default=10, ge=1)
     gemini_daily_request_cap: int = Field(default=500, ge=0)
 
@@ -134,6 +136,8 @@ class Settings(BaseSettings):
     free_design_reserve: int = Field(default=30, ge=0)
     # Our own past work as design references (private, never committed): the raw sample
     # folders and the library built from them (`python -m app.cli build-design-library`)
+    # Photos for the AI website: Pexels when this free key is set, otherwise Openverse (no key)
+    pexels_api_key: SecretStr | None = None
     design_library_dir: Path = Path("design-library")
     design_samples_dir: Path = Path("Design Samples")
     website_samples_dir: Path = Path("Websites Samples")

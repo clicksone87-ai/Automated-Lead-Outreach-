@@ -45,8 +45,8 @@ AXE_CANDIDATES = (
     str(Path(__file__).resolve().parents[4] / "dashboard/node_modules/axe-core/axe.min.js"),
 )
 
-# url -> (status, content_type, body)
-Fixtures = dict[str, tuple[int, str, str]]
+# url -> (status, content_type, body); bytes for images
+Fixtures = dict[str, tuple[int, str, str | bytes]]
 
 
 @dataclass(slots=True)

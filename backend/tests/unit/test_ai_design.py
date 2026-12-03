@@ -161,15 +161,21 @@ def _template_site(tmp: Path) -> Path:
 def _ctx(designer: Any) -> Any:
     return SimpleNamespace(
         adapters=SimpleNamespace(designer=designer),
-        settings=SimpleNamespace(ai_website_design=True, design_library_dir=Path("no-library")),
+        settings=SimpleNamespace(
+            ai_website_design=True, design_library_dir=Path("no-library"), pexels_api_key=None
+        ),
         session=None,
     )
 
 
-async def _run(tmp: Path, designer: Any) -> dict[str, Any]:
+async def _no_photos(*a: Any, **k: Any) -> list[Any]:
+    return []
+
+
+async def _run(tmp: Path, designer: Any, photos: Any = _no_photos) -> dict[str, Any]:
     lead = SimpleNamespace(id="lead-1", pipeline_state={})
     content = {"preview": {"notice": "Preview", "agency": "Clicksone"}}
-    return await WebsiteBuilderAgent()._ai_page(
+    return await WebsiteBuilderAgent(photo_finder=photos)._ai_page(
         _ctx(designer), lead, facts=FACTS, copy=COPY, colours=["#123456"], fonts=[],  # type: ignore[arg-type]
         logo_svg=LOGO, content=content, site=tmp,
     )  # fmt: skip
@@ -193,6 +199,42 @@ async def test_a_page_with_invented_facts_keeps_the_templates(tmp_path: Path) ->
     result = await _run(site, _Provider("claude", invented))
     assert result["used"] is False and result["reason"] == "unverified facts"
     assert "<h1>Template</h1>" in (site / "index.html").read_text(encoding="utf-8")
+
+
+async def test_only_our_downloaded_photos_appear_with_paths_for_each_page(tmp_path: Path) -> None:
+    from app.services.stock_photos import Photo  # noqa: PLC0415
+
+    site = _template_site(tmp_path)
+    (site / "images").mkdir()
+    (site / "images" / "hero.jpg").write_bytes(b"jpg")
+    hero = Photo(
+        "hero", "images/hero.jpg", "Boiler service", 1800, 1000, "by", '"Boiler" by Ann (BY 2.0)'
+    )
+
+    async def finder(*a: Any, **k: Any) -> list[Any]:
+        return [hero]
+
+    page = GOOD.replace(
+        "</header>",
+        '</header><img src="photo:hero" class="hero-img" alt="x">'
+        '<img src="https://cdn.example/stock.jpg"><img src="photo:unknown">',
+    )
+
+    class Seen(_Provider):
+        task = ""
+
+        async def write(self, session: Any, request: LLMRequest) -> str:
+            Seen.task = request.task
+            return page
+
+    result = await _run(site, Seen("gemini", None), photos=finder)
+    assert result["used"] is True and result["photos"][0]["slot"] == "hero"
+    assert 'src="photo:hero"' in Seen.task  # the designer is told exactly how to use it
+    home = (site / "index.html").read_text(encoding="utf-8")
+    ai = (site / "design" / "ai" / "index.html").read_text(encoding="utf-8")
+    assert 'src="images/hero.jpg"' in home and 'src="../../images/hero.jpg"' in ai
+    assert "cdn.example" not in home and "photo:unknown" not in home and home.count("<img") == 1
+    assert "Photos: &quot;Boiler&quot; by Ann (BY 2.0)" in home  # the licence asks for a credit
 
 
 async def test_a_page_with_an_invented_detail_is_designed_once_more(tmp_path: Path) -> None:

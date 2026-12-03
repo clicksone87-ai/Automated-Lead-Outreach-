@@ -158,6 +158,23 @@ async def test_gemini_writes_a_page_with_the_design_model_and_low_thinking(
     assert body["generationConfig"]["thinkingConfig"] == {"thinkingLevel": "low"}
 
 
+async def test_an_empty_answer_moves_on_to_the_next_model(free_quota: None) -> None:
+    asked: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        model = str(request.url).split("/models/")[1].split(":")[0]
+        asked.append(model)
+        text = "" if model == "flash" else "<!doctype html><html></html>"
+        return httpx.Response(200, json={"candidates": [{"finishReason": "STOP",
+                                                         "content": {"parts": [{"text": text}]}}]})  # fmt: skip
+
+    html = await GeminiDesigner(_gemini(handler)).write(
+        None,  # type: ignore[arg-type]
+        LLMRequest(agent="website_builder", task="Design it"),
+    )
+    assert html.startswith("<!doctype html>") and asked == ["flash", "lite"]
+
+
 async def test_gemini_quota_used_up_hands_over_to_the_next_designer(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
