@@ -23,7 +23,7 @@ provides the same targets.
 ```bash
 cp .env.example .env      # then fill in the API keys (see Configuration)
 make up                   # build and start the stack
-make seed                 # runtime settings, pricing packages and source rows
+make seed                 # runtime settings, the 100 USD package and source rows
 make check-providers      # one live call per configured provider
 ```
 
@@ -138,9 +138,26 @@ media, Find a contact, Website forms and Files ready.
 
 **Signatures.** The sender's name is added by code: emails end with a closing phrase for their
 language plus `SENDER_NAME` and `SENDER_BUSINESS_NAME`; comments, DMs and form messages end with
-`— SENDER_NAME`. Drafts written before this rule are repaired with
-`docker compose exec api python -m app.cli fix-signatures` (`--dry-run` first); a Gmail draft
-with an invented name is moved to the Gmail Trash and replaced, unless you edited or sent it.
+`SENDER_NAME` (and the website).
+
+**Offer and wording.** Every email and follow-up shows one offer box in the client's language:
+logo design with source files, website design with source code, development, hosting and
+deployment for `OFFER_PRICE_USD` (100). DMs and contact-form messages end with the same sentence.
+The model is told not to mention prices, long dashes are turned into commas by code, and a draft
+full of stock phrases ("I hope this email finds you well", "elevate", "seamless") is written
+again once. Drafts written before a wording change are brought up to date with
+`docker compose exec api python -m app.cli refresh-emails` (`--dry-run` first): each waiting
+draft is re-rendered and a Gmail draft whose text changed is moved to the Gmail Trash and
+replaced, unless you edited or sent it.
+
+**Free designs.** `DESIGN_PROVIDER_ORDER` ends with `gemini`, the free design model: it designs
+the logo concepts and a full one-page website for each lead from the daily Gemini quota (heavy
+lane). Each lead gets its own art direction and font pairing suited to its trade; the bundled
+open-licence typefaces (`backend/app/agents/branding/fonts/`) are embedded in the page and the
+logo wording is drawn as outlines from them. The free asset backfill uses it only while more than
+`FREE_DESIGN_RESERVE` heavy-lane requests are left for the day. When Gemini is busy or its quota
+is used up, the in-house designer makes the logos (one of 14 layouts, a typeface matched to the
+trade and a palette, chosen per business) and the templates make the website.
 
 **Business search** lists countries by full name and each country's cities (GeoNames). Every
 search adds up to 50 businesses new to the system; ones found by an earlier search are skipped.
@@ -211,7 +228,7 @@ country and, through the file's `default` entry, every unlisted one may be draft
 except `EXCLUDED_COUNTRIES`. `sending_enabled: false` switches sending off for one country and
 `requires_prior_consent: true` blocks cold email; `legal_reviewed` only records whether a lawyer
 has confirmed the entry. Caps and live usage per provider are on the Sources page, and
-`docs/API_AND_ENDPOINTS.md` lists every external service. Pricing packages are seeded by `make seed`
+`docs/API_AND_ENDPOINTS.md` lists every external service. The pricing package (one, 100 USD) is seeded by `make seed`
 (`backend/app/services/seed.py`) and shown in Settings.
 
 ## Testing

@@ -29,6 +29,7 @@ from app.agents.branding.logos import (
     LogoPrompt,
     LogoSpec,
     SvgRejectedError,
+    outline_text,
     render_page,
     sanitize_svg,
     text_matches,
@@ -44,6 +45,7 @@ from app.db.models import (
     LogoConcept,
 )
 from app.db.session import session_scope
+from app.orchestrator import quota
 from app.orchestrator.agents import AgentContext, AgentOutcome, register
 from app.orchestrator.budget import BudgetExceededError
 from app.orchestrator.errors import TransientAgentError
@@ -237,15 +239,19 @@ class BrandingAgent:
             )
             for variant, (style, style_desc) in enumerate(STYLES, start=1)
         ]
+        free = bool(lead.pipeline_state.get(FREE_ASSETS))
+        designer = ctx.adapters.designer
+        if free and designer and not await quota.free_design_room(ctx.session, ctx.settings):
+            designer = None  # today's design requests are kept for new leads
         # The slow part is the model writing each SVG, so all concepts are requested at once;
         # rendering and saving stay sequential on this session and one browser.
-        specs = await within_budget(
-            [
-                self._spec(ctx, lead, task=task, style=style, mock=mock, fallback=in_house[style])
-                for _, style, task, mock in jobs
-            ],
-            LOGO_PHASE_BUDGET_S,
-        )
+        asks = [
+            self._spec(
+                ctx, lead, designer, task=task, style=style, mock=mock, fallback=in_house[style]
+            )
+            for _, style, task, mock in jobs
+        ]
+        specs = await within_budget(asks, LOGO_PHASE_BUDGET_S)
         failures = [r for r in specs if isinstance(r, BaseException)]
         if (
             failures
@@ -272,14 +278,14 @@ class BrandingAgent:
         return made
 
     async def _spec(
-        self, ctx: AgentContext, lead: Lead, *, task: str, style: str, mock: dict[str, Any],
-        fallback: studio.StudioSpec,
+        self, ctx: AgentContext, lead: Lead, designer: Any, *, task: str, style: str,
+        mock: dict[str, Any], fallback: studio.StudioSpec,
     ) -> tuple[LogoSpec | None, str | None, int]:  # fmt: skip
-        """Ask the design model (Claude, then OpenAI) for one concept, then the free LLM, each
+        """Ask the design models (DESIGN_PROVIDER_ORDER) for one concept, then the LLM, each
         with one repair attempt; the in-house design stands in when there is no budget or quota
         left or the answers are unusable. Own session: concurrent."""
         free = bool(lead.pipeline_state.get(FREE_ASSETS))
-        models = [m for m in (ctx.adapters.designer, None if free else ctx.adapters.llm) if m]
+        models = [m for m in (designer, None if free else ctx.adapters.llm) if m]
         attempts = 0
         for model in models:
             result = await self._ask(ctx, lead, model, task=task, style=style, mock=mock)
@@ -337,6 +343,10 @@ class BrandingAgent:
         attempts: int,
     ) -> LogoConcept:
         owner = lead.id.hex
+        # Spelling is checked on the model's own <text>; then the wording is outlined from the
+        # bundled typeface so the logo looks as designed on any computer.
+        text_check = text_matches(svg, text)
+        svg = outline_text(svg)
         svg_path = ctx.adapters.storage.save_bytes(
             f"logos/{owner}/concept-{variant}.svg", svg.encode("utf-8")
         )
@@ -365,6 +375,7 @@ class BrandingAgent:
                 "rationale": spec.rationale,
                 "png_512": png_paths[512],
                 "designer": "studio" if isinstance(spec, studio.StudioSpec) else "llm",
+                "outlined": text_check != "paths" and text_matches(svg, text) == "paths",
             },
             "language": language,
             "text": text,
@@ -375,7 +386,7 @@ class BrandingAgent:
                 "distance": nearest.distance if nearest else None,
                 "colour_overlap": nearest.colour_overlap if nearest else None,
                 "too_similar": bool(nearest and nearest.too_similar),
-                "text_check": text_matches(svg, text),
+                "text_check": text_check,
             },
             "assets": assets,
             "attempts": attempts,
@@ -431,7 +442,7 @@ class BrandingAgent:
         mark: str | None = None
         if mark_raw:
             try:
-                mark = sanitize_svg(mark_raw)
+                mark = outline_text(sanitize_svg(mark_raw))
             except SvgRejectedError as exc:
                 logger.info("mark for concept %d rejected: %s", variant, exc)
         if mark is None:

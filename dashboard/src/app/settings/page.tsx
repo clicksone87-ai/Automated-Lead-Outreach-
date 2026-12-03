@@ -350,29 +350,23 @@ function SettingsView({ data }: { data: SettingsOut }) {
           </ul>
         </Section>
 
-        <Section id="pricing" title="Pricing & packages" description="Starter values — confirm before quoting to clients.">
+        <Section id="pricing" title="Pricing" description="The one package every email offers, shown in the email in the client's language. The price in emails is OFFER_PRICE_USD in .env.">
           <div className="overflow-x-auto rounded-lg border">
-            <table className="w-full min-w-[560px] text-sm">
+            <table className="w-full min-w-[420px] text-sm">
               <thead className="bg-surface-sunken/60 text-xs text-muted-foreground">
                 <tr>
-                  <th className="px-4 py-2 text-left font-medium">Service</th>
                   <th className="px-4 py-2 text-left font-medium">Package</th>
-                  <th className="px-4 py-2 text-right font-medium">USD</th>
-                  <th className="px-4 py-2 text-right font-medium">EUR</th>
-                  <th className="px-4 py-2 text-right font-medium">GBP</th>
+                  <th className="px-4 py-2 text-right font-medium">Price</th>
                 </tr>
               </thead>
               <tbody>
                 {data.pricing.map((p) => (
                   <tr key={String(p.id)} className="border-t">
-                    <td className="px-4 py-2.5">{titleCase(String(p.service))}</td>
                     <td className="px-4 py-2.5">
                       <div className="font-medium">{String(p.package)}</div>
                       <div className="text-xs text-muted-foreground">{String(p.description ?? "")}</div>
                     </td>
                     <td className="tabular px-4 py-2.5 text-right">{money(Number(p.price_usd), "USD")}</td>
-                    <td className="tabular px-4 py-2.5 text-right">{money(Number(p.price_eur), "EUR")}</td>
-                    <td className="tabular px-4 py-2.5 text-right">{p.price_gbp != null ? money(Number(p.price_gbp), "GBP") : "—"}</td>
                   </tr>
                 ))}
               </tbody>

@@ -17,6 +17,7 @@ from sqlalchemy import select
 from app.adapters.llm import LLMOutputError, LLMRequest, spare_primary
 from app.agents.branding.agent import logo_text
 from app.agents.discovery.sources._html import main_text
+from app.agents.trades import trade_of
 from app.agents.website_builder import ai_design
 from app.agents.website_builder.build import BuildError, build_site, run_preview_tests
 from app.agents.website_builder.content import (
@@ -44,6 +45,7 @@ from app.db.models import (
     Preview,
     PreviewMode,
 )
+from app.orchestrator import quota
 from app.orchestrator.agents import AgentContext, AgentOutcome, register
 from app.orchestrator.budget import BudgetExceededError
 from app.orchestrator.errors import TransientAgentError
@@ -156,6 +158,7 @@ class WebsiteBuilderAgent:
         ai = await self._ai_page(
             ctx, lead, facts=facts, copy=copy, colours=colours, fonts=fonts, logo_svg=logo_svg,
             content=content, site=built.site_dir,
+            logo_family=str((logo.typography or {}).get("family", "")) if logo else "",
         )  # fmt: skip
         content = {**content, "ai_design": ai}
         rs = await runtime_settings.load(s)
@@ -234,22 +237,36 @@ class WebsiteBuilderAgent:
     async def _ai_page(
         self, ctx: AgentContext, lead: Lead, *, facts: SiteFacts, copy: SiteCopy,
         colours: list[str], fonts: list[str], logo_svg: str, content: dict[str, Any], site: Path,
+        logo_family: str = "",
     ) -> dict[str, Any]:  # fmt: skip
         """The design model's full page becomes the preview's home page (the templates stay as
         designs 2–4). Any failure, or a page that shows unverified facts, keeps the templates."""
         designer = ctx.adapters.designer
         if designer is None or not ctx.settings.ai_website_design:
             return {"used": False, "reason": "no design model configured"}
+        if lead.pipeline_state.get(FREE_ASSETS) and not await quota.free_design_room(
+            ctx.session, ctx.settings
+        ):
+            return {"used": False, "reason": "today's free design requests are kept for new leads"}
+        trade = trade_of(
+            facts.name, facts.trade, [copy.headline, *(s.title for s in copy.services)]
+        )
+        style = ai_design.style_for(str(lead.id), trade.key, logo_family)
         try:
             raw = await designer.write(
                 ctx.session,
                 LLMRequest(
                     agent=self.name,
                     task=ai_design.design_task(
-                        facts, copy, colours=colours, fonts=fonts, has_logo=bool(logo_svg)
+                        facts,
+                        copy,
+                        colours=colours,
+                        fonts=fonts,
+                        has_logo=bool(logo_svg),
+                        style=style,
                     ),
                     system=ai_design.DESIGN_SYSTEM,
-                    kind="text",
+                    kind="page",
                     lead_id=lead.id,
                     max_output_tokens=48_000,
                 ),
@@ -258,7 +275,7 @@ class WebsiteBuilderAgent:
             page = ai_design.build_page(
                 raw, facts=facts, copy=copy, logo_svg=logo_svg,
                 notice=content["preview"]["notice"], agency=content["preview"]["agency"],
-                designs=designs,
+                designs=designs, faces=style.faces,
             )  # fmt: skip
         except (BudgetExceededError, TransientAgentError, LLMOutputError, ValueError) as exc:
             logger.info("AI website design skipped for %s: %s", lead.id, exc)
@@ -271,7 +288,8 @@ class WebsiteBuilderAgent:
         (site / "design" / "ai" / "index.html").write_text(page.html, encoding="utf-8")
         home.write_text(page.html, encoding="utf-8")
         ai_design.relink_ribbons(site, designs)
-        return {"used": True, "designer": getattr(designer, "name", "design model")}
+        return {"used": True, "designer": getattr(designer, "name", "design model"),
+                "direction": style.direction, "fonts": [style.heading.family, style.body.family]}  # fmt: skip
 
     @staticmethod
     def _preview_url(ctx: AgentContext, preview_id: str) -> str:

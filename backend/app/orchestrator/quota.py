@@ -395,6 +395,24 @@ async def record_provider_error(provider: str, error: str) -> None:
                                reason=error[:500], details={}))  # fmt: skip
 
 
+async def remaining(
+    session: AsyncSession, scope: str, settings: Settings | None = None
+) -> float | None:
+    """What is left of one quota today (None for an unknown scope)."""
+    q = quotas(settings or get_settings()).get(scope)
+    if q is None:
+        return None
+    return max(0.0, q.cap - await used(session, q))
+
+
+async def free_design_room(session: AsyncSession, settings: Settings | None = None) -> bool:
+    """May the free asset backfill use the design model? Only while more than
+    FREE_DESIGN_RESERVE of today's heavy-lane Gemini requests are left for real leads."""
+    s = settings or get_settings()
+    left = await remaining(session, gemini_scope("branding"), s)
+    return left is None or left > s.free_design_reserve
+
+
 async def report(
     session: AsyncSession, settings: Settings | None = None
 ) -> list[dict[str, object]]:

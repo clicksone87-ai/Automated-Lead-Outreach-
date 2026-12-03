@@ -22,7 +22,7 @@ from app.adapters.email import DisabledEmail, EmailAdapter, MockEmail, ResendEma
 from app.adapters.email_free import LocalVerifier
 from app.adapters.email_render import EmailRenderer, FixtureRenderer, ReactEmailRenderer
 from app.adapters.fetcher import SafeFetcher
-from app.adapters.gemini import GeminiLLM
+from app.adapters.gemini import GeminiDesigner, GeminiLLM
 from app.adapters.gmail import GmailComposeLink, GmailEmail
 from app.adapters.google import (
     DisabledPageSpeed,
@@ -95,15 +95,21 @@ def _key(v: SecretStr | None) -> str:
     return v.get_secret_value() if v else ""
 
 
-def _designer(s: Settings, ready: Callable[[str], bool]) -> DesignLLM | None:
-    """Paid design models in DESIGN_PROVIDER_ORDER, only those with a key; never in tests."""
+def _designer(
+    s: Settings, ready: Callable[[str], bool], gemini: GeminiLLM | None
+) -> DesignLLM | None:
+    """Design models in DESIGN_PROVIDER_ORDER, only those with a key; never in tests. Gemini
+    shares the LLM's client so its request pacing covers both."""
     builders: dict[str, Callable[[], Any]] = {
         "claude": lambda: ClaudeDesigner(
             _key(s.anthropic_api_key), s.claude_design_model, effort=s.claude_design_effort
         ),
         "openai": lambda: OpenAIDesigner(_key(s.openai_api_key), s.openai_design_model),
+        "gemini": lambda: GeminiDesigner(gemini) if gemini is not None else None,
     }
-    designers = [builders[n]() for n in s.design_order if n in builders and ready(n)]
+    designers = [
+        d for n in s.design_order if n in builders and ready(n) and (d := builders[n]()) is not None
+    ]
     return DesignLLM(designers) if designers and not s.mocks_allowed else None
 
 
@@ -121,9 +127,8 @@ def build_adapters(s: Settings) -> Adapters:
         return disabled
 
     # LLM
-    llm: Any
-    if ready("gemini"):
-        llm = GeminiLLM(
+    gemini = (
+        GeminiLLM(
             _key(s.gemini_api_key),
             text_model=s.gemini_text_model,
             vision_model=s.gemini_vision_model,
@@ -131,8 +136,10 @@ def build_adapters(s: Settings) -> Adapters:
             fallback_models=s.gemini_fallbacks,
             rpm=s.gemini_rpm,
         )
-    else:
-        llm = fallback("gemini", MockLLM(), _DisabledLLM(("GEMINI_API_KEY",)))
+        if ready("gemini")
+        else None
+    )
+    llm: Any = gemini or fallback("gemini", MockLLM(), _DisabledLLM(("GEMINI_API_KEY",)))
 
     if s.llm_fallback_provider == "groq" and ready("groq") and not getattr(llm, "is_mock", False):
         llm = FallbackLLM(llm, GroqLLM(_key(s.groq_api_key), s.groq_model))
@@ -234,7 +241,7 @@ def build_adapters(s: Settings) -> Adapters:
         if s.mocks_allowed
         # beside the site builder: node_modules on a Windows bind mount make a render take ~10 s
         else ReactEmailRenderer(s.email_templates_dir, s.site_builder_root / "email-renderer"),
-        designer=_designer(s, ready),
+        designer=_designer(s, ready, gemini),
         mocks_in_use=mocks,
     )
     if mocks:

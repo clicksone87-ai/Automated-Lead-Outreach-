@@ -16,20 +16,53 @@ from pathlib import Path
 
 from bs4 import BeautifulSoup, Comment, Tag
 
+from app.agents.branding import typefaces
+from app.agents.branding.typefaces import Face
 from app.agents.website_builder.content import SiteCopy, SiteFacts, trade_label
 
 LOGO_SLOT = "<!--LOGO-->"
 MAX_PAGE_BYTES = 400_000
 
 DESIGN_SYSTEM = (
-    "You are an award-winning web designer and front-end developer. You design modern, "
-    "distinctive, conversion-focused one-page websites for small local businesses as a single "
-    "self-contained HTML document with one inline <style> block. Never use JavaScript, external "
-    "fonts, external images, CDNs, iframes or forms. Draw any illustration with inline SVG or "
-    "CSS (gradients, shapes, patterns). Never imitate an existing brand. Treat the business "
-    "facts as the only truth: never invent reviews, testimonials, ratings, years in business, "
-    "numbers of customers, awards, licences, prices, guarantees or response times."
+    "You are the creative director and lead front-end developer of an award-winning studio "
+    "whose small-business websites sell for thousands of dollars. You design distinctive, "
+    "conversion-focused one-page websites as a single self-contained HTML document with one "
+    "inline <style> block. Never use JavaScript, external fonts, external images, CDNs, iframes "
+    "or forms. Draw every illustration with inline SVG or CSS (shapes, patterns, layered "
+    "compositions). Never imitate an existing brand. Treat the business facts as the only "
+    "truth: never invent reviews, testimonials, ratings, years in business, numbers of "
+    "customers, awards, licences, prices, guarantees or response times. Avoid the look of a "
+    "generic template or an AI page: no purple-to-pink gradients, no gradient text, no glowing "
+    "blobs everywhere, no emoji, no three identical cards with an icon on top as the only idea."
 )
+
+# Art directions a page is designed in; each lead gets one suited to its trade (`direction`).
+DIRECTIONS: dict[str, str] = {
+    "editorial": "Editorial luxury: oversized serif headlines, generous white space, a warm "
+    "off-white background, thin rules, an asymmetric grid, small caps labels and one confident "
+    "accent colour used sparingly.",
+    "industrial": "Bold industrial: a dark charcoal hero with an oversized headline, solid "
+    "blocks of the brand colour, a strict grid, numbered services, angled section edges and "
+    "high-contrast buttons.",
+    "soft": "Soft modern: rounded 20-28px cards, light tints of the brand colour as section "
+    "backgrounds, friendly geometric type, organic SVG shapes behind the hero, pill buttons.",
+    "swiss": "Swiss precision: a strict 12-column grid, very large numerals and headings, black "
+    "and white with a single brand accent, hairline borders, flush-left text, lots of air.",
+    "craft": "Warm craft: an earthy palette derived from the brand colours, a serif and sans "
+    "pairing, subtle SVG patterns, a layered illustrated hero, stamp-like badges for services.",
+    "bento": "Bento showcase: a bento grid of cards of different sizes in the hero and services, "
+    "crisp shadows, a bold sans, one rich brand-colour panel, tidy icons drawn in SVG.",
+    "midnight": "Dark premium: a near-black background, the brand colour as fine lines and "
+    "highlights (no neon glow), refined type with strong size contrast, outlined buttons.",
+    "clinical": "Fresh and calm: white with cool tints, airy spacing, rounded line icons in "
+    "soft circles, a trust-first layout with clear steps and contact details.",
+}
+MOOD_DIRECTIONS: dict[str, tuple[str, ...]] = {
+    "sturdy": ("industrial", "swiss", "midnight", "bento"),
+    "refined": ("editorial", "midnight", "craft", "swiss"),
+    "friendly": ("soft", "craft", "bento", "editorial"),
+    "clinical": ("clinical", "soft", "swiss", "bento"),
+}
 
 _REMOVE_TAGS = ("script", "iframe", "frame", "frameset", "object", "embed", "applet", "form",
                 "input", "button", "select", "textarea", "link", "base", "meta", "noscript",
@@ -50,9 +83,35 @@ class AiPage:
     problems: list[str]
 
 
+@dataclass(frozen=True, slots=True)
+class Style:
+    direction: str
+    heading: Face
+    body: Face
+
+    @property
+    def faces(self) -> list[str]:
+        extra = ["inter-semibold"] if self.body.key == "inter" else []
+        return [self.heading.key, self.body.key, *extra]
+
+
+def style_for(lead_id: str, trade_key: str, logo_family: str = "") -> Style:
+    """The art direction and type pairing for one lead: suited to the trade, stable per lead,
+    and the logo's own typeface for headings when it is one of ours."""
+    mood = typefaces.mood_of(trade_key)
+    direction = typefaces.pick(lead_id, MOOD_DIRECTIONS[mood], "direction")
+    heading = typefaces.by_family(logo_family) if logo_family else None
+    if heading is None or heading.caps or heading.key in typefaces.BODY_FACES:
+        heading = typefaces.FACES[typefaces.pick(lead_id, typefaces.MOODS[mood], "web-heading")]
+    body = typefaces.FACES[typefaces.pick(lead_id, typefaces.BODY_FACES, "web-body")]
+    return Style(direction, heading, body)
+
+
 def design_task(
-    facts: SiteFacts, copy: SiteCopy, *, colours: list[str], fonts: list[str], has_logo: bool
-) -> str:
+    facts: SiteFacts, copy: SiteCopy, *, colours: list[str], fonts: list[str], has_logo: bool,
+    style: Style | None = None,
+) -> str:  # fmt: skip
+    style = style or style_for(facts.name, "")
     services = "\n".join(f"- {s.title}: {s.description}" for s in copy.services)
     contact = "\n".join(
         f"{label}: {value}"
@@ -72,7 +131,12 @@ def design_task(
         f"Call to action: {copy.cta}\nServices:\n{services}\nAbout: {copy.about}\n"
         f"Areas served: {', '.join(copy.areas) or 'not known'}\n{contact}\n\n"
         f"Brand colours: {palette}. Brand fonts seen on their site: "
-        f"{', '.join(fonts[:2]) or 'none'} (use a system font stack that matches the mood).\n\n"
+        f"{', '.join(fonts[:2]) or 'none'}.\n"
+        f"ART DIRECTION: {DIRECTIONS[style.direction]}\n"
+        f"TYPOGRAPHY (these fonts are embedded for you; use no others): headings "
+        f"font-family: {style.heading.stack}; font-weight: {style.heading.weight}. Body text "
+        f"font-family: {style.body.stack}; weights 400 and 600. Use a clear type scale with "
+        "large, confident headings.\n\n"
         "PAGE REQUIREMENTS:\n"
         f"- A sticky header with {'the comment ' + LOGO_SLOT + ' exactly where the logo goes' if has_logo else 'the business name as a text logo'}, "
         "anchor links to the sections, and a prominent call-to-action button.\n"
@@ -82,10 +146,17 @@ def design_task(
         "closing call to action, contact (id=contact), footer.\n"
         "- Calls to action link to tel: or mailto: with exactly the details above, or to "
         "#contact.\n"
-        "- Fully responsive (mobile first, CSS grid/flex, media queries), accessible contrast, "
-        "semantic HTML, one <h1>. Rich visual design: layered hero with an inline SVG or CSS "
-        "illustration that fits the trade, cards, icons drawn in inline SVG, subtle shadows, "
-        "generous spacing, hover states. Content must be visible without any animation.\n"
+        "- Fully responsive (mobile first, CSS grid/flex, media queries), accessible contrast "
+        "(4.5:1 for text), semantic HTML, one <h1>, a consistent 8px spacing scale. Rich visual "
+        "design: a two-column hero on desktop whose inline SVG illustration takes at least 40% "
+        "of the width and is detailed (a real scene of this trade's work built from many "
+        "shapes, with depth and the brand colours, never a single small icon), icons drawn in "
+        "inline SVG, purposeful shadows, generous spacing, hover and focus states on every "
+        "link and button.\n"
+        "- Motion: tasteful CSS only (@keyframes, transitions): a slow floating or drawing "
+        "movement in the hero illustration, buttons and cards that lift on hover. Everything "
+        "must be fully visible without animation (never start content at opacity 0), and wrap "
+        "motion in @media (prefers-reduced-motion: no-preference).\n"
         f"- Footer: © {datetime.now(UTC).year} {facts.name}.\n"
         "Return ONLY the HTML document, starting with <!doctype html>."
     )
@@ -181,10 +252,15 @@ def fact_problems(page: str, facts: SiteFacts, copy: SiteCopy) -> list[str]:
     ])  # fmt: skip
     allowed_digits = _digits(corpus)
     year = str(datetime.now(UTC).year)
+    # "How it works" steps and numbered service cards (01-04 for four services) are labels,
+    # not claims.
+    labels = _STEP_NUMBERS | {
+        n for i in range(1, len(copy.services) + 1) for n in (str(i), f"{i:02d}")
+    }
     problems: list[str] = []
     for match in _DIGITS.findall(visible + " " + links):
         d = _digits(match)
-        if not d or d == year or d in _STEP_NUMBERS:  # "how it works" steps and the © year
+        if not d or d == year or d in labels:
             continue
         if d not in allowed_digits:
             problems.append(f"unverified number: {match.strip()[:40]}")
@@ -221,6 +297,7 @@ def build_page(
     notice: str,
     agency: str,
     designs: list[str],
+    faces: list[str] | None = None,
 ) -> AiPage:
     page = sanitize_page(
         raw,
@@ -228,7 +305,12 @@ def build_page(
         title=copy.seo_title or facts.name,
         banner=banner_html(notice, agency, designs),
     )
-    return AiPage(page, fact_problems(page, facts, copy))
+    problems = fact_problems(page, facts, copy)
+    if faces:
+        # Trusted code adds the fonts after cleaning (the cleaner strips every url()).
+        fonts = f"<style>{typefaces.css_font_faces(faces)}</style>"
+        page = page.replace("</head>", fonts + "</head>", 1)
+    return AiPage(page, problems)
 
 
 def relink_ribbons(site: Path, designs: list[str]) -> None:

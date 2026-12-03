@@ -1,7 +1,4 @@
-"""`make seed`: runtime settings, pricing packages and source rows (idempotent).
-
-Pricing values are starter values; review them before quoting a client.
-"""
+"""`make seed`: runtime settings, the pricing package and source rows (idempotent)."""
 
 from __future__ import annotations
 
@@ -14,38 +11,13 @@ from app.config import Settings
 from app.db.models import Business, Lead, PricingPackage, SettingRow, Source
 from app.services.runtime_settings import RuntimeSettings
 
-STARTER_PRICING: list[tuple[str, str, str, float, float, float]] = [
-    # service, package, description, USD, EUR, GBP
-    ("logo", "Essential", "2 logo concepts, 2 revision rounds, SVG/PNG files", 250, 230, 200),
-    ("logo", "Brand kit", "3 concepts, palette, typography, social assets", 600, 550, 480),
-    (
-        "website",
-        "Starter",
-        "Up to 5 pages, mobile-first, contact form, basic SEO",
-        1500,
-        1400,
-        1200,
-    ),
-    (
-        "website",
-        "Business",
-        "Up to 10 pages, booking/quote form, local SEO setup",
-        3000,
-        2800,
-        2400,
-    ),
-    ("redesign", "Refresh", "Same structure, modern design, speed + mobile fixes", 1200, 1100, 950),
-    (
-        "redesign",
-        "Rebuild",
-        "New design and copy, structure kept for SEO, analytics",
-        2500,
-        2300,
-        2000,
-    ),
-    ("seo", "Technical fix", "Audit fixes: titles, meta, speed, schema, sitemap", 450, 420, 360),
-    ("seo", "Local SEO monthly", "Monthly local SEO, Business Profile, reporting", 300, 280, 240),
-]
+STARTER_PRICING: list[tuple[str, str, str, float, float | None, float | None]] = [
+    # service, package, description, USD, EUR, GBP. One package, priced in USD only; every
+    # email offers it (OFFER_PRICE_USD).
+    ("all", "Complete package",
+     "Logo design with source files, website design with full source code, development, "
+     "hosting and deployment", 100, None, None),
+]  # fmt: skip
 
 
 async def seed(session: AsyncSession, env: Settings) -> dict[str, int]:
@@ -63,7 +35,7 @@ async def seed(session: AsyncSession, env: Settings) -> dict[str, int]:
                 service=service,
                 package=package,
                 description=desc,
-                price_usd=usd,
+                price_usd=env.offer_price_usd if service == "all" else usd,
                 price_eur=eur,
                 price_gbp=gbp,
                 sort_order=order,

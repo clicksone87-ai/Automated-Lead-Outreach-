@@ -86,6 +86,7 @@ class FixtureRenderer:
     async def render(self, template: str, props: dict[str, Any]) -> Rendered:
         parts = [props.get("greeting", ""), props.get("intro", "") or props.get("body", "")]
         parts += [f"- {f}" for f in props.get("findings", [])]
+        parts += [(props.get("offer") or {}).get("text", "")]
         parts += [props.get("closing", ""), props.get("signoff", "")]
         sender = props.get("sender", {})
         footer = sender.get("businessName", "")

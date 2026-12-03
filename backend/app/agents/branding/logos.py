@@ -151,6 +151,69 @@ def sanitize_svg(svg: str) -> str:
     return out
 
 
+_NUM = re.compile(r"-?\d+(?:\.\d+)?")
+_COPY_ATTRS = ("fill", "fill-opacity", "fill-rule", "stroke", "stroke-width", "stroke-opacity",
+               "stroke-linejoin", "opacity", "transform", "clip-path", "mask", "paint-order")  # fmt: skip
+
+
+def _first_number(value: str | None, default: float) -> float:
+    m = _NUM.search(value or "")
+    return float(m.group(0)) if m else default
+
+
+def outline_text(svg: str) -> str:
+    """The sanitised SVG with every <text> set in a bundled typeface drawn as outlines, so the
+    logo looks as designed on any computer. Text in other fonts or with per-letter positions is
+    left as it is."""
+    from app.agents.branding import studio, typefaces  # noqa: PLC0415  (studio imports this module)
+
+    try:
+        root = etree.fromstring(svg.encode())
+    except etree.XMLSyntaxError:
+        return svg
+    changed = False
+    for el in list(root.iter()):
+        if not isinstance(el.tag, str) or _local(el.tag) != "text":
+            continue
+        parts = [el, *(c for c in el.iter() if c is not el)]
+        if any(_local(c.tag) != "tspan" for c in parts[1:] if isinstance(c.tag, str)):
+            continue
+        if any(c.get(a) for c in parts[1:] for a in ("x", "y", "dx", "dy", "rotate")):
+            continue
+        if el.get("textLength") or el.get("rotate") or el.get("dx") or el.get("dy"):
+            continue
+        weight = el.get("font-weight", "")
+        face = typefaces.by_family(
+            el.get("font-family", ""),
+            int(weight) if weight.isdigit() else (700 if weight == "bold" else None),
+        )
+        text = " ".join("".join(el.itertext()).split())
+        if face is None or not text or not typefaces.covers(face.key, text):
+            continue
+        size = _first_number(el.get("font-size"), 16.0)
+        x, y = _first_number(el.get("x"), 0.0), _first_number(el.get("y"), 0.0)
+        baseline = el.get("dominant-baseline", "")
+        if baseline in ("middle", "central"):
+            y += size * studio.cap_height(face.key) / 2
+        elif baseline in ("hanging", "text-before-edge"):
+            y += size * studio.cap_height(face.key)
+        anchor = el.get("text-anchor", "start")
+        spacing = _first_number(el.get("letter-spacing"), 0.0)
+        drawn = studio.lettering(text, face.key, size, (x, y), el.get("fill") or "#000000",
+                                 anchor=anchor if anchor in ("middle", "end") else "start",
+                                 spacing=spacing)  # fmt: skip
+        # Parsed inside an <svg> so the path is in the SVG namespace like its new siblings.
+        path = etree.fromstring(f'<svg xmlns="{SVG_NS}">{drawn}</svg>'.encode())[0]
+        if el.get("fill") is None:
+            del path.attrib["fill"]  # inherit from the group, as the text did
+        for attr in _COPY_ATTRS:
+            if attr != "fill" and el.get(attr) is not None:
+                path.set(attr, el.get(attr))
+        el.getparent().replace(el, path)
+        changed = True
+    return etree.tostring(root, encoding="unicode") if changed else svg
+
+
 def svg_texts(svg: str) -> list[str]:
     """Wording drawn with <text>/<tspan> (whitespace-normalised)."""
     try:
@@ -199,11 +262,12 @@ class LogoPrompt:
     """Builds the design brief sent to the model (trusted text only; site text is not sent)."""
 
     SYSTEM: ClassVar[str] = (
-        "You are a senior brand designer. You design original logos as clean, valid, "
-        "self-contained SVG code: no <script>, no <image>, no external fonts or links, no "
-        "foreignObject, no CSS @import. Use only basic shapes, paths, gradients and <text> "
-        "with a web-safe font stack. Never imitate an existing trademark or famous logo. "
-        "Return only the JSON object asked for."
+        "You are the lead designer at an internationally known branding studio whose logos sell "
+        "for thousands of dollars. You design original logos as clean, valid, self-contained SVG "
+        "code: no <script>, no <image>, no <style>, no external fonts or links, no "
+        "foreignObject, no CSS @import. Use only basic shapes, paths, gradients and <text>. "
+        "Never imitate an existing trademark or famous logo. Return only the JSON object asked "
+        "for."
     )
 
     @staticmethod
@@ -218,8 +282,15 @@ class LogoPrompt:
         fonts: list[str],
         avoid_colours: list[str],
     ) -> str:
+        from app.agents.branding import typefaces  # noqa: PLC0415
+
         palette = ", ".join(colours) if colours else "choose a fitting, accessible palette"
         avoid = ", ".join(avoid_colours) if avoid_colours else "none"
+        faces = ", ".join(
+            f"'{f.family}' {f.weight}" + (" (capitals only)" if f.caps else "")
+            for f in typefaces.FACES.values()
+            if f.key not in typefaces.BODY_FACES and f.key != "poppins-medium"
+        )
         return (
             f"Design logo concept '{style}' for a {industry.replace('_', ' ')} business.\n"
             f"Style: {style_desc}.\n"
@@ -228,12 +299,19 @@ class LogoPrompt:
             f"Existing brand colours to respect: {palette}. "
             f"Existing fonts on their website: {', '.join(fonts) or 'unknown'}.\n"
             f"Avoid looking like competitors whose main colours are: {avoid}.\n"
+            f"Typefaces: set every <text> in exactly one of these (font-family and font-weight "
+            f"as written; they are installed): {faces}. Choose the one whose character fits this "
+            "business; use letter-spacing and size contrast deliberately.\n"
             "Canvas: viewBox 0 0 400 160 (wide). Keep it simple enough to work at 64px wide, "
-            "with strong contrast on a white background.\n"
-            "Quality bar: it must look like the work of a professional branding studio — a "
-            "distinctive symbol or letterform built from custom paths (not a stock icon), a "
-            "balanced composition, deliberate spacing and weight contrast, at most three "
-            "colours. Never just the name in a plain font with a line or dot under it.\n"
+            "with strong contrast on a white background, and keep everything inside the canvas "
+            "with a comfortable margin.\n"
+            "Quality bar: it must look like a logo a premium branding studio would charge "
+            "thousands for. A distinctive symbol or letterform built from custom paths (not a "
+            "stock icon, not clip-art), clever use of negative space or a shared stroke where it "
+            "fits, a balanced composition on a clear grid, deliberate spacing and weight "
+            "contrast, at most three colours plus a dark neutral. Avoid the clichés: globes, "
+            "swooshes, light bulbs, generic houses, gears, plain circles with initials, or the "
+            "name in a plain font with a line or dot under it.\n"
             f"Also return mark_svg: a square version (viewBox 0 0 160 160) that is "
             f"{MARK_DESC.get(style, 'the symbol alone')}; it must read clearly at 32px as an "
             "app icon or favicon. Return both SVGs and the metadata."

@@ -167,7 +167,7 @@ def _ctx(designer: Any) -> Any:
 
 
 async def _run(tmp: Path, designer: Any) -> dict[str, Any]:
-    lead = SimpleNamespace(id="lead-1")
+    lead = SimpleNamespace(id="lead-1", pipeline_state={})
     content = {"preview": {"notice": "Preview", "agency": "Clicksone"}}
     return await WebsiteBuilderAgent()._ai_page(
         _ctx(designer), lead, facts=FACTS, copy=COPY, colours=["#123456"], fonts=[],  # type: ignore[arg-type]

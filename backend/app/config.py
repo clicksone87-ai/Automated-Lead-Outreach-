@@ -120,16 +120,18 @@ class Settings(BaseSettings):
     # Social posts older than this (or without a timestamp) are dropped
     social_max_post_age_hours: int = Field(default=8, ge=1, le=168)
 
-    # Design models (paid, within the budget caps): logo concepts and the AI-designed website
-    # page. Tried in DESIGN_PROVIDER_ORDER; when none is set or the budget is used up, logos
-    # are designed in code and websites come from the templates (owner decision 2026-11-30).
+    # Design models: logo concepts and the AI-designed website page, tried in
+    # DESIGN_PROVIDER_ORDER. Claude and OpenAI are paid (within the budget caps); Gemini is the
+    # free one. With none available, logos are designed in code and websites use the templates.
     anthropic_api_key: SecretStr | None = None
     claude_design_model: str = "claude-opus-5-5"
     claude_design_effort: str = Field(default="medium", pattern=r"^(low|medium|high|xhigh|max)$")
     openai_api_key: SecretStr | None = None
     openai_design_model: str = "gpt-5"
-    design_provider_order: str = "claude,openai"
+    design_provider_order: str = "claude,openai,gemini"
     ai_website_design: bool = True
+    # Gemini heavy-lane requests the free asset backfill leaves for real leads each day
+    free_design_reserve: int = Field(default=30, ge=0)
 
     # LLM fallback when Gemini's daily cap is used up (scoring and drafting only)
     llm_fallback_provider: str = "groq"  # groq | "" (off)
@@ -221,6 +223,9 @@ class Settings(BaseSettings):
         "Clicksone is a full-service digital agency with more than 140 services: websites, "
         "redesigns, logos and branding, SEO, marketing and advertising."
     )
+    # The one package every email offers: logo with source files, website with source code,
+    # development, hosting and deployment, all for this price (owner decision 2026-12-03).
+    offer_price_usd: int = Field(default=100, ge=1)
 
     # Email verification: local (syntax + MX, free) | zerobounce
     email_verification_provider: str = "local"

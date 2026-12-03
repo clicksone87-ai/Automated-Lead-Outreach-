@@ -151,9 +151,16 @@ class QualityCheckAgent:
             )
         except (OSError, ValueError, UnidentifiedImageError) as exc:
             checks.append(check("png_resolution", False, str(exc)[:200]))
-        if (row.typography or {}).get("designer") == "studio" and svg:
+        typography = row.typography or {}
+        if typography.get("designer") == "studio" and svg:
             # Drawn as outlines from the exact name by the in-house designer: nothing to read.
             checks.append(check("wording", True, "outlined from the name by the in-house designer"))
+        elif typography.get("outlined") and svg:
+            # The model's own text was checked before it was outlined from the bundled typeface.
+            before = (row.similarity or {}).get("text_check")
+            checks.append(
+                check("wording", before == "exact", f"{before} (checked before outlining)")
+            )
         else:
             wording = text_matches(svg, row.text or "") if svg else "missing"
             checks.append(check("wording", wording == "exact", wording))

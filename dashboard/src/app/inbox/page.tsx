@@ -22,14 +22,12 @@ function PricingSheet() {
   if (!data) return null;
   return (
     <Panel>
-      <PanelHeader title="Pricing & packages" description="Quote from this sheet. Contracts, payments and delivery are always handled by you." />
+      <PanelHeader title="Our offer" description="What every email offered. Contracts, payments and delivery are always handled by you." />
       <table className="w-full text-sm">
         <thead className="text-left text-xs text-muted-foreground">
           <tr>
             <th className="px-4 py-2 font-medium">Package</th>
             <th className="px-4 py-2 text-right font-medium">USD</th>
-            <th className="px-4 py-2 text-right font-medium">EUR</th>
-            <th className="px-4 py-2 text-right font-medium">GBP</th>
           </tr>
         </thead>
         <tbody>
@@ -37,11 +35,9 @@ function PricingSheet() {
             <tr key={String(p.id)} className="border-t">
               <td className="px-4 py-2">
                 <div className="font-medium">{String(p.package)}</div>
-                <div className="text-xs text-muted-foreground">{titleCase(String(p.service))}</div>
+                <div className="text-xs text-muted-foreground">{String(p.description ?? "")}</div>
               </td>
               <td className="tabular px-4 py-2 text-right">{String(p.price_usd)}</td>
-              <td className="tabular px-4 py-2 text-right">{String(p.price_eur)}</td>
-              <td className="tabular px-4 py-2 text-right">{String(p.price_gbp)}</td>
             </tr>
           ))}
         </tbody>

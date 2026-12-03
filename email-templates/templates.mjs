@@ -23,7 +23,22 @@ const styles = {
   li: { color: "#1f2937", fontSize: "15px", lineHeight: "22px", margin: "0 0 6px" },
   muted: { color: "#6b7280", fontSize: "12px", lineHeight: "18px", margin: "0 0 6px" },
   link: { color: "#1d4ed8" },
+  offer: { backgroundColor: "#f1f5f9", borderLeft: "4px solid #1d4ed8", borderRadius: "6px", padding: "14px 16px", margin: "20px 0" },
+  offerTitle: { color: "#111827", fontSize: "16px", fontWeight: 700, margin: "0 0 6px" },
+  offerText: { color: "#1f2937", fontSize: "15px", lineHeight: "22px", margin: 0 },
 };
+
+// The package and price are fixed by the owner and passed in by the backend, never written by
+// the model.
+function Offer({ offer }) {
+  if (!offer?.text) return null;
+  return h(
+    Section,
+    { style: styles.offer },
+    offer.title ? h(Text, { style: styles.offerTitle }, offer.title) : null,
+    h(Text, { style: styles.offerText }, offer.text),
+  );
+}
 
 function Paragraphs({ text }) {
   return h(
@@ -92,6 +107,7 @@ export function ProposalEmail(props) {
                 : null,
             )
           : null,
+        h(Offer, { offer: props.offer }),
         h(Paragraphs, { text: props.closing }),
         h(Text, { style: styles.p }, t.reply),
         h(Text, { style: styles.p }, props.signoff, h("br"), props.sender.name, h("br"), props.sender.businessName),
@@ -117,6 +133,7 @@ export function FollowupEmail(props) {
         h(Text, { style: styles.p }, props.greeting),
         h(Text, { style: styles.p }, t.followupIntro),
         h(Paragraphs, { text: props.body }),
+        h(Offer, { offer: props.offer }),
         h(Text, { style: styles.p }, t.reply),
         h(Text, { style: styles.p }, props.signoff, h("br"), props.sender.name),
         h(Footer, { sender: props.sender, unsubscribeUrl: props.unsubscribeUrl, t }),

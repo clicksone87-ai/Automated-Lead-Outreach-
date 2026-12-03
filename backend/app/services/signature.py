@@ -58,8 +58,13 @@ def is_closing_only(text: str) -> bool:
     return not text.strip() or _CLOSING_ONLY.fullmatch(text) is not None
 
 
-# The tail `signed` adds (dash, sender, optional website line), so signing twice adds one.
-_OWN_TAIL = re.compile(r"(?:\n[ \t]*)+— [^\n]{1,60}(?:\n[ \t]*https?://\S+)?\s*$")
+# The tail an older version of `signed` added ("— Sender", optional website line).
+_OLD_TAIL = re.compile(r"(?:\n[ \t]*)+— [^\n]{1,60}(?:\n[ \t]*https?://\S+)?\s*$")
+
+
+def _own_tail(sender: str) -> re.Pattern[str]:
+    """The tail `signed` adds (sender line, optional website line), so signing twice adds one."""
+    return re.compile(rf"(?:\n[ \t]*)+{re.escape(sender)}(?:\n[ \t]*https?://\S+)?\s*$")
 
 
 def signoff(language: str | None) -> str:
@@ -76,10 +81,18 @@ def clean(text: str | None) -> str:
     return re.sub(r"[ \t]{2,}", " ", out)
 
 
-def signed(text: str | None, *, sender: str, url: str = "", limit: int = 700) -> str:
-    """A hand-sent message ending with the real sender (and website), within `limit`."""
-    tail = "\n\n— " + sender + (f"\n{url}" if url else "")
-    body = clean(_OWN_TAIL.sub("", text or ""))
+def signed(
+    text: str | None, *, sender: str, url: str = "", limit: int = 700, extra: str = ""
+) -> str:
+    """A hand-sent message ending with `extra` (the offer) and the real sender (and website),
+    within `limit`; when it is too long the model's text is shortened, never `extra`."""
+    tail = (f"\n\n{extra}" if extra else "") + "\n\n" + sender + (f"\n{url}" if url else "")
+    body = _OLD_TAIL.sub("", text or "")
+    if sender:
+        body = _own_tail(sender).sub("", body)
+    if extra:
+        body = body.replace(extra, "")
+    body = clean(body)
     room = limit - len(tail)
     if len(body) > room:
         cut = body[:room]

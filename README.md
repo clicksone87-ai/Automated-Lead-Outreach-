@@ -183,7 +183,7 @@ cp .env.example .env            # fill in the API keys you have; missing ones sw
 docker compose build
 docker compose up -d postgres redis api dashboard caddy adminer worker worker-heavy scheduler
 make migrate                    # database schema
-make seed                       # settings, pricing packages and source rows
+make seed                       # settings, the 100 USD package and source rows
 make check-providers            # one live call per configured provider (secrets are never printed)
 ```
 
@@ -222,7 +222,7 @@ checks, follow-ups, the weekly report and daily backups on its own.
 | **Gmail drafts** | what is waiting in Gmail for a person to send |
 | **Manual outreach** | copy-ready replies, DMs and contact-form messages, plus leads that need a contact |
 | **Audits · Previews** | audit reports, logo concepts and website previews |
-| **Inbox** | positive replies, pricing sheet and the quote → contract → payment → delivery path |
+| **Inbox** | positive replies, the offer every email made and the quote → contract → payment → delivery path |
 | **Completed · Trash · Not useful** | sent history, restorable deletions (15 days), filtered leads |
 | **Sources · Suppressions** | enable or disable sources, health; the permanent do-not-contact list |
 | **Reports · Settings** | weekly results; autonomy stage, limits, budgets, languages and industry |

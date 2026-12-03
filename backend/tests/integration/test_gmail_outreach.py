@@ -509,3 +509,36 @@ async def test_a_draft_signed_with_an_invented_name_is_replaced(tmp_path: Path) 
         m = (await s.execute(select(Message))).scalar_one()
     assert p.draft["signoff"] == "Kind regards,"
     assert "Alex" not in p.body_text and "Alex" not in (m.body_text or "")
+
+
+async def test_a_waiting_draft_without_the_offer_is_brought_up_to_date(tmp_path: Path) -> None:
+    from app.db.models import Proposal  # noqa: PLC0415
+    from app.services.fix_signatures import fix_signatures  # noqa: PLC0415
+
+    TrashingImap.trashed.clear()
+    lead_id, _ = await _drafted_lead(tmp_path, _gmail())
+    async with session_scope() as s:  # as written before the offer and the dash rule existed
+        p = (await s.execute(select(Proposal).where(Proposal.lead_id == lead_id))).scalar_one()
+        p.draft = {**p.draft, "intro": "We looked at your site — and made drafts."}
+        old = "Hello,\n\nWe looked at your site — and made drafts."
+        p.body_text = old
+        m = (await s.execute(select(Message))).scalar_one()
+        m.body_text = old
+    settings = _gmail_settings(tmp_path)
+    adapters = build_adapters(settings)
+    adapters.email = GmailEmail(SENDER, "app-pass", delivery="draft", imap_factory=TrashingImap,
+                                smtp_factory=FakeSmtp)  # fmt: skip
+    async with session_scope() as s:
+        assert (await fix_signatures(s, settings, adapters, dry_run=True))["proposals"] == 1
+    async with session_scope() as s:
+        counts = await fix_signatures(s, settings, adapters)
+    assert counts == {"proposals": 1, "gmail_drafts_replaced": 1, "gmail_drafts_left": 0}
+    async with session_scope() as s:
+        p = (await s.execute(select(Proposal).where(Proposal.lead_id == lead_id))).scalar_one()
+        m = (await s.execute(select(Message))).scalar_one()
+    assert "All of it for 100 USD." in (m.body_text or "")
+    assert "—" not in p.body_text and p.draft["intro"] == "We looked at your site, and made drafts."
+    async with session_scope() as s:  # nothing left to change
+        assert await fix_signatures(s, settings, adapters) == {
+            "proposals": 0, "gmail_drafts_replaced": 0, "gmail_drafts_left": 0
+        }

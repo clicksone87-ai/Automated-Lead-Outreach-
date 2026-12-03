@@ -14,14 +14,17 @@ import json
 import logging
 import re
 import time
+from dataclasses import replace
 from typing import Any, ClassVar, TypeVar
 
 import httpx
 from pydantic import BaseModel, ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.adapters.claude import DesignUnavailableError
 from app.adapters.llm import LLMOutputError, LLMRequest
 from app.orchestrator import quota
+from app.orchestrator.budget import BudgetExceededError
 from app.orchestrator.errors import TransientAgentError
 from app.orchestrator.quota import FreeQuotaExceededError
 from app.policy.untrusted import wrap
@@ -33,6 +36,9 @@ BASE = "https://generativelanguage.googleapis.com/v1beta"
 MAX_RETRY_WAIT_S = 65.0
 REQUEST_DEADLINE_S = 90.0
 LOGO_DEADLINE_S = 240.0  # an SVG logo concept takes the larger model one to two minutes
+PAGE_DEADLINE_S = 360.0  # a whole website page is several thousand tokens
+PAGE_MAX_TOKENS = 60_000
+DEADLINES = {"logo": LOGO_DEADLINE_S, "page": PAGE_DEADLINE_S}
 
 
 class GeminiUnavailableError(TransientAgentError):
@@ -136,6 +142,7 @@ class GeminiLLM:
             "text": text_model,
             "vision": vision_model or text_model,
             "logo": logo_model or text_model,
+            "page": logo_model or text_model,  # design work goes to the stronger model
         }
         self._fallbacks = fallback_models
         self._client = client or httpx.AsyncClient(timeout=httpx.Timeout(120, connect=15))
@@ -215,13 +222,15 @@ class GeminiLLM:
             await self._limiter.wait()
             # httpx limits each phase (connect, each read), not the whole call: a response
             # that trickles in or a stalled connection could otherwise hold a lead forever.
-            deadline = LOGO_DEADLINE_S if request.kind == "logo" else REQUEST_DEADLINE_S
+            deadline = DEADLINES.get(request.kind, REQUEST_DEADLINE_S)
             try:
                 resp = await asyncio.wait_for(
                     self._client.post(
                         f"{BASE}/models/{model}:generateContent",
                         headers={"x-goog-api-key": self._key},
                         json=body,
+                        # the whole answer arrives at once: no read may time out before it
+                        timeout=httpx.Timeout(deadline, connect=15),
                     ),
                     timeout=deadline,
                 )
@@ -270,7 +279,7 @@ class GeminiLLM:
         self,
         session: AsyncSession,
         request: LLMRequest,
-        schema: type[BaseModel],
+        schema: type[BaseModel] | None,
         body: dict[str, Any],
     ) -> dict[str, Any]:
         # Primary model for this kind, configured fallbacks, then the fast text model last.
@@ -289,6 +298,7 @@ class GeminiLLM:
                 return await self._post(session, model, body, request)
             except _SchemaRejectedError:
                 # Older/other models may reject the JSON-Schema field: put the schema in the prompt.
+                assert schema is not None  # only structured bodies carry a schema
                 body = self.build_body(request, schema, with_schema=False)
                 return await self._post(session, model, body, request)
             except (GeminiUnavailableError, httpx.TimeoutException, httpx.TransportError) as exc:
@@ -356,6 +366,56 @@ class GeminiLLM:
                 )
             return result
         raise LLMOutputError(f"invalid structured output for {schema.__name__}: {last_error}")
+
+    async def write(self, session: AsyncSession, request: LLMRequest) -> str:
+        """Free-form text (the website page as HTML), never cached: each design is new."""
+        wrapped = wrap(request.untrusted) if request.untrusted else None
+        system = "\n\n".join(
+            p for p in (request.system.strip(), wrapped.rules if wrapped else "") if p
+        )
+        task = request.task.strip() + (f"\n\nDATA:\n{wrapped.blocks}" if wrapped else "")
+        body: dict[str, Any] = {
+            "contents": [{"role": "user", "parts": [{"text": task}]}],
+            "generationConfig": {
+                "responseMimeType": "text/plain",
+                "maxOutputTokens": min(max(request.max_output_tokens, 256), PAGE_MAX_TOKENS),
+                "temperature": 0.8,
+                # Long thinking before a whole page ran past six minutes in a live test; with
+                # low thinking a page took under a minute.
+                "thinkingConfig": {"thinkingLevel": "low"},
+            },
+        }
+        if system:
+            body["systemInstruction"] = {"parts": [{"text": system}]}
+        payload = await self._generate(session, request, None, body)
+        cand = (payload.get("candidates") or [{}])[0]
+        if cand.get("finishReason") == "MAX_TOKENS":
+            raise LLMOutputError("gemini ran out of output tokens")
+        return self.extract_text(payload)
+
+
+class GeminiDesigner:
+    """Gemini as the free design model (logo concepts and the website page). Its limits come
+    from the free daily quota: when that is used up the next designer, or the in-house logos
+    and the templates, take over."""
+
+    name: ClassVar[str] = "gemini"
+    is_mock: ClassVar[bool] = False
+
+    def __init__(self, llm: GeminiLLM) -> None:
+        self._llm = llm
+
+    async def structured(self, session: AsyncSession, request: LLMRequest, schema: type[T]) -> T:
+        try:
+            return await self._llm.structured(session, request, schema)
+        except (TransientAgentError, BudgetExceededError) as exc:
+            raise DesignUnavailableError(f"gemini: {exc}") from exc
+
+    async def write(self, session: AsyncSession, request: LLMRequest) -> str:
+        try:
+            return await self._llm.write(session, replace(request, kind="page"))
+        except (TransientAgentError, BudgetExceededError, httpx.HTTPError) as exc:
+            raise DesignUnavailableError(f"gemini: {exc}") from exc
 
 
 class _SchemaRejectedError(Exception):

@@ -19,6 +19,7 @@ from app.config import Settings
 from app.db.models import Lead, Proposal
 from app.services import attachments as attachment_policy
 from app.services.email_links import preview_id_for, preview_public_url, sender_props
+from app.services.offer import offer_props
 from app.services.tunnel import preview_base
 from app.services.unsubscribe import make_token, unsubscribe_link
 
@@ -60,6 +61,7 @@ async def render_proposal(
             "sender": sender_props(settings),
             "unsubscribeUrl": draft["unsubscribe_url"], "previewUrl": draft["preview_url"],
             "attachments": attachment_policy.template_flags(proposal.attachments),
+            "offer": offer_props(settings, proposal.language),
         },
     )  # fmt: skip
     return draft, rendered

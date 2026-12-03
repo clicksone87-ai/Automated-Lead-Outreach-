@@ -32,10 +32,16 @@ from app.db.models import (
 from app.policy.engine import PolicyEngine
 from app.services import activity, runtime_settings
 from app.services.email_links import LocalLinkError
+from app.services.plain_text import plain
 from app.services.proposal_render import refresh_body
 from app.services.sending import deliver, next_send_time
 
 logger = logging.getLogger(__name__)
+FOLLOW_UP_SYSTEM = (
+    "Write a polite two-sentence follow-up like a real person would type it. No pressure, no "
+    "new claims, no price (the offer is added by the email itself), no dashes between clauses, "
+    "no stock phrases such as 'just following up', 'circling back' or 'touch base'."
+)
 #: Policy checks that mean "not yet" for a scheduled email rather than "never".
 _WAIT_CHECKS = frozenset({"send_limits", "sender_identity"})
 
@@ -372,18 +378,22 @@ async def follow_ups(session: AsyncSession, settings: Settings, adapters: Adapte
             continue
         text = await adapters.llm.structured(
             session,
-            LLMRequest(agent="outreach", system="Write a 2-sentence polite follow-up. No pressure, no new claims.",
+            LLMRequest(agent="outreach", system=FOLLOW_UP_SYSTEM,
                        task=f"Follow-up #{n} in language '{proposal.language}' to an email with subject: {proposal.subject}",
                        lead_id=lead.id, max_output_tokens=300, mock_context={"subject": proposal.subject}),
             FollowUpText,
         )  # fmt: skip
+        text = text.model_copy(update={"subject": plain(text.subject), "body": plain(text.body)})
         assert adapters.renderer is not None
         from app.services.email_links import sender_props  # noqa: PLC0415
+        from app.services.offer import offer_props  # noqa: PLC0415
+        from app.services.signature import signoff  # noqa: PLC0415
         from app.services.unsubscribe import make_token, unsubscribe_link  # noqa: PLC0415
 
         rendered = await adapters.renderer.render("followup", {
-            "language": proposal.language, "greeting": "Hello,", "body": text.body, "signoff": "Best regards,",
-            "sender": sender_props(settings),
+            "language": proposal.language, "greeting": "Hello,", "body": text.body,
+            "signoff": signoff(proposal.language), "sender": sender_props(settings),
+            "offer": offer_props(settings, proposal.language),
             "unsubscribeUrl": unsubscribe_link(settings, make_token(settings, lead.business_id, proposal.to_email)),
         })  # fmt: skip
         when = next_send_time(now, lead.timezone, lead.country, rs.sending_window)

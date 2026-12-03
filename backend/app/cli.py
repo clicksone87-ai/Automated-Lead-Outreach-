@@ -1,4 +1,4 @@
-"""Command line: python -m app.cli {seed|run-cycle|run-source KEY|run-lead ID|backup|check-providers|account-status|purge-demo|clean-leads [--dry-run]|map-not-useful|reopen-markets [--dry-run]|reopen-no-contact [--dry-run]|fix-signatures [--dry-run]|geonames-refresh|osm-sweep [N]}."""
+"""Command line: python -m app.cli {seed|run-cycle|run-source KEY|run-lead ID|backup|check-providers|account-status|purge-demo|clean-leads [--dry-run]|map-not-useful|reopen-markets [--dry-run]|reopen-no-contact [--dry-run]|refresh-emails [--dry-run]|geonames-refresh|osm-sweep [N]}."""
 
 from __future__ import annotations
 
@@ -205,7 +205,8 @@ async def _clean_leads(dry_run: bool) -> dict[str, object]:
 
 
 async def _fix_signatures(dry_run: bool) -> dict[str, object]:
-    """Replace model-written sign-offs and placeholders in current drafts."""
+    """Bring waiting drafts up to the current wording (sign-off, no long dashes, the offer) and
+    replace their Gmail drafts."""
     from app.adapters.registry import get_adapters  # noqa: PLC0415
     from app.services.fix_signatures import fix_signatures  # noqa: PLC0415
 
@@ -279,6 +280,7 @@ def main(argv: list[str] | None = None) -> int:
             "reopen-markets",
             "reopen-no-contact",
             "fix-signatures",
+            "refresh-emails",
         ],
     )
     parser.add_argument(
@@ -289,7 +291,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--dry-run",
         action="store_true",
-        help="clean-leads / reopen-markets / reopen-no-contact / fix-signatures: count, change nothing",
+        help="clean-leads / reopen-markets / reopen-no-contact / refresh-emails: count, change nothing",
     )
     args = parser.parse_args(argv)
     if args.command in ("run-source", "run-lead") and not args.target:
@@ -308,7 +310,7 @@ def main(argv: list[str] | None = None) -> int:
         runner = lambda: _reopen_markets(args.dry_run)  # noqa: E731
     elif args.command == "reopen-no-contact":
         runner = lambda: _reopen_no_contact(args.dry_run)  # noqa: E731
-    elif args.command == "fix-signatures":
+    elif args.command in ("fix-signatures", "refresh-emails"):
         runner = lambda: _fix_signatures(args.dry_run)  # noqa: E731
     else:
         runner = {

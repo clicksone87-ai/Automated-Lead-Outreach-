@@ -40,7 +40,7 @@ class LLMRequest:
     system: str = ""
     untrusted: dict[str, str] = field(default_factory=dict)
     images: list[bytes] = field(default_factory=list)  # PNG/JPEG bytes (vision)
-    kind: Literal["text", "vision", "logo"] = "text"
+    kind: Literal["text", "vision", "logo", "page"] = "text"  # page: a whole website as HTML
     lead_id: uuid.UUID | None = None
     max_output_tokens: int = 1500
     mock_context: dict[str, Any] = field(default_factory=dict)
