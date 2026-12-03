@@ -3,6 +3,7 @@ the Claude designer."""
 
 from __future__ import annotations
 
+import base64
 import json
 import logging
 from typing import Any, ClassVar, TypeVar
@@ -30,6 +31,32 @@ def _cost(price: ModelPrice, in_tokens: float, out_tokens: float) -> float:
     return (in_tokens * price.input_per_mtok + out_tokens * price.output_per_mtok) / 1_000_000
 
 
+def _prompt_chars(messages: list[dict[str, Any]]) -> int:
+    """Prompt size for the cost estimate; an image counts as about 1,600 tokens, not its base64."""
+    total = 0
+    for m in messages:
+        content = m.get("content")
+        if isinstance(content, str):
+            total += len(content)
+            continue
+        for part in content or []:
+            total += 4_800 if part.get("type") == "image_url" else len(json.dumps(part))
+    return total
+
+
+def _user(request: LLMRequest) -> Any:
+    """The user turn: the reference images (our own past work) and the task."""
+    task = request.task.strip()
+    if not request.images:
+        return task
+    parts: list[dict[str, Any]] = [{"type": "text", "text": task}]
+    for img in request.images:
+        mime = "image/png" if img[:8] == b"\x89PNG\r\n\x1a\n" else "image/jpeg"
+        url = f"data:{mime};base64,{base64.b64encode(img).decode()}"
+        parts.append({"type": "image_url", "image_url": {"url": url}})
+    return parts
+
+
 class OpenAIDesigner:
     name: ClassVar[str] = "openai"
     is_mock: ClassVar[bool] = False
@@ -49,7 +76,7 @@ class OpenAIDesigner:
         self, session: AsyncSession, request: LLMRequest, messages: list[dict[str, Any]],
         *, max_tokens: int, json_mode: bool,
     ) -> str:  # fmt: skip
-        estimate = _cost(self._price(), len(json.dumps(messages)) / 3.0, max_tokens)
+        estimate = _cost(self._price(), _prompt_chars(messages) / 3.0, max_tokens)
         reserved = await budget.charge(
             session, provider="openai", agent=request.agent, amount_usd=round(estimate, 6),
             lead_id=request.lead_id, description=f"{self.model} {request.kind}",
@@ -103,7 +130,7 @@ class OpenAIDesigner:
         system = request.system.strip()
         messages: list[dict[str, Any]] = [
             *([{"role": "system", "content": system}] if system else []),
-            {"role": "user", "content": request.task.strip()},
+            {"role": "user", "content": _user(request)},
         ]
         return await self._complete(
             session, request, messages,

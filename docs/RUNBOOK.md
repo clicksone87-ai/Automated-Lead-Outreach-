@@ -150,6 +150,30 @@ again once. Drafts written before a wording change are brought up to date with
 draft is re-rendered and a Gmail draft whose text changed is moved to the Gmail Trash and
 replaced, unless you edited or sent it.
 
+**Our past work as references (private).** Put sample images in `Design Samples/` (logos,
+brand boards, mockups) and `Websites Samples/` (website screenshots) in the project folder.
+These folders and `design-library/` are in `.gitignore` and are never pushed. Build the
+library after adding samples:
+`docker compose exec api python -m app.cli build-design-library`. It stores a small copy of
+each sample in `design-library/` with `index.json`; `design-library/categories.json` files each
+sample under a category (brand: luxury, bold, fresh, tech, corporate; websites: clean, dark,
+bold-colour, warm, people). Edit that file to move a sample; a new sample without a category
+counts as "general". Every logo and website request sends two samples from the categories that
+suit the lead's trade (one from the closest category, one from the next), with the house style
+written in `backend/app/services/design_library.py`. Moving to another computer: copy
+`design-library/` across (git does not carry it).
+
+**Brand boards.** Every logo concept also gets a brand board (`brand-board-N.jpg`): the logo on
+dark and light, the mark as app icons, the palette with hex codes, the typography, business
+cards and a phone. They are drawn in code (free) and attached to the email with the logos.
+`docker compose exec api python -m app.cli redesign-lead <lead id>` makes the logos, boards and
+website of one lead again without writing or sending an email.
+
+**Drafts sent from Gmail.** Twice an hour the scheduler looks in Gmail's Sent Mail (read only)
+for our drafts; one found there is recorded as sent (lead to Completed, cooldown, follow-ups),
+as if Mark as sent had been pressed. Run it now for all drafts with
+`docker compose exec api python -m app.cli sync-sent`.
+
 **Free designs.** `DESIGN_PROVIDER_ORDER` ends with `gemini`, the free design model: it designs
 the logo concepts and a full one-page website for each lead from the daily Gemini quota (heavy
 lane). Each lead gets its own art direction and font pairing suited to its trade; the bundled

@@ -161,7 +161,7 @@ def _template_site(tmp: Path) -> Path:
 def _ctx(designer: Any) -> Any:
     return SimpleNamespace(
         adapters=SimpleNamespace(designer=designer),
-        settings=SimpleNamespace(ai_website_design=True),
+        settings=SimpleNamespace(ai_website_design=True, design_library_dir=Path("no-library")),
         session=None,
     )
 
@@ -193,6 +193,25 @@ async def test_a_page_with_invented_facts_keeps_the_templates(tmp_path: Path) ->
     result = await _run(site, _Provider("claude", invented))
     assert result["used"] is False and result["reason"] == "unverified facts"
     assert "<h1>Template</h1>" in (site / "index.html").read_text(encoding="utf-8")
+
+
+async def test_a_page_with_an_invented_detail_is_designed_once_more(tmp_path: Path) -> None:
+    site = _template_site(tmp_path)
+    invented = GOOD.replace("</body>", "<p>Call 0113 000 000</p></body>")
+
+    class SecondTimeRight(_Provider):
+        tasks: list[str] = []
+
+        async def write(self, session: Any, request: LLMRequest) -> str:
+            self.calls += 1
+            self.tasks.append(request.task)
+            return invented if self.calls == 1 else GOOD
+
+    provider = SecondTimeRight("gemini", None)
+    result = await _run(site, provider)
+    assert result["used"] is True and provider.calls == 2
+    assert "0113 000 000" in provider.tasks[1] and "REJECTED" in provider.tasks[1]
+    assert "0113 000 000" not in (site / "index.html").read_text(encoding="utf-8")
 
 
 async def test_no_designer_or_no_budget_keeps_the_templates(tmp_path: Path) -> None:

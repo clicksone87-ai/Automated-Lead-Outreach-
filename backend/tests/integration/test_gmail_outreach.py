@@ -511,6 +511,34 @@ async def test_a_draft_signed_with_an_invented_name_is_replaced(tmp_path: Path) 
     assert "Alex" not in p.body_text and "Alex" not in (m.body_text or "")
 
 
+async def test_a_draft_already_sent_from_gmail_is_recorded_as_sent(tmp_path: Path) -> None:
+    from app.db.models import Business, Lead  # noqa: PLC0415
+    from app.services.sending import sync_sent_drafts  # noqa: PLC0415
+
+    lead_id, _ = await _drafted_lead(tmp_path, _gmail())
+    asked: list[Any] = []
+
+    class SentAll:
+        async def sent_states(self, drafts: list[Any]) -> list[str]:
+            asked.extend(drafts)
+            return ["sent"] * len(drafts)
+
+    adapters = build_adapters(_gmail_settings(tmp_path))
+    adapters.email = SentAll()  # type: ignore[assignment]
+    async with session_scope() as s:
+        assert (await sync_sent_drafts(s, adapters))["sent"] == 1
+    async with session_scope() as s:
+        lead = await s.get(Lead, lead_id)
+        m = (await s.execute(select(Message))).scalar_one()
+        business = await s.get(Business, lead.business_id)
+    assert asked[0].message_id == m.provider_id and asked[0].to == m.to_email
+    assert m.delivery_status == DeliveryStatus.SENT and m.sent_at is not None
+    assert lead.status == LeadStatus.SENT and "Gmail Sent" in (lead.status_reason or "")
+    assert business.cooldown_until is not None
+    async with session_scope() as s:  # nothing left to check
+        assert (await sync_sent_drafts(s, adapters))["checked"] == 0
+
+
 async def test_a_waiting_draft_without_the_offer_is_brought_up_to_date(tmp_path: Path) -> None:
     from app.db.models import Proposal  # noqa: PLC0415
     from app.services.fix_signatures import fix_signatures  # noqa: PLC0415
@@ -540,5 +568,7 @@ async def test_a_waiting_draft_without_the_offer_is_brought_up_to_date(tmp_path:
     assert "—" not in p.body_text and p.draft["intro"] == "We looked at your site, and made drafts."
     async with session_scope() as s:  # nothing left to change
         assert await fix_signatures(s, settings, adapters) == {
-            "proposals": 0, "gmail_drafts_replaced": 0, "gmail_drafts_left": 0
+            "proposals": 0,
+            "gmail_drafts_replaced": 0,
+            "gmail_drafts_left": 0,
         }

@@ -48,3 +48,8 @@ dist/
 
 # Upstream checkouts pinned by vendor/*.lock.json
 vendor/scout/
+
+# Our own past work (design references): private, never pushed
+/Design Samples/
+/Websites Samples/
+/design-library/

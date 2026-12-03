@@ -214,6 +214,47 @@ def outline_text(svg: str) -> str:
     return etree.tostring(root, encoding="unicode") if changed else svg
 
 
+_SHAPES = {"path", "rect", "circle", "ellipse", "polygon", "polyline", "line", "text", "use"}
+
+
+def _background(root: Any) -> Any | None:
+    """The first shape drawn, when it is a rectangle covering (almost) the whole canvas."""
+    box = [float(v) for v in _NUM.findall(root.get("viewBox") or "")][:4]
+    if len(box) < 4 or box[2] <= 0 or box[3] <= 0:
+        return None
+    first = next(
+        (el for el in root.iter() if isinstance(el.tag, str) and _local(el.tag) in _SHAPES), None
+    )
+    if first is None or _local(first.tag) != "rect":
+        return None
+    x, y = _first_number(first.get("x"), 0.0), _first_number(first.get("y"), 0.0)
+    w, h = _first_number(first.get("width"), 0.0), _first_number(first.get("height"), 0.0)
+    covers = w * h >= 0.9 * box[2] * box[3]
+    near = abs(x - box[0]) <= box[2] * 0.05 and abs(y - box[1]) <= box[3] * 0.05
+    return first if covers and near else None
+
+
+def has_background(svg: str) -> bool:
+    try:
+        return _background(etree.fromstring(svg.encode())) is not None
+    except etree.XMLSyntaxError:
+        return False
+
+
+def strip_background(svg: str) -> str:
+    """The logo without a canvas-filling background rectangle: a logo must sit on any colour
+    (the model sometimes draws a white card behind it, which hid the name on dark versions)."""
+    try:
+        root = etree.fromstring(svg.encode())
+    except etree.XMLSyntaxError:
+        return svg
+    bg = _background(root)
+    if bg is None:
+        return svg
+    bg.getparent().remove(bg)
+    return str(etree.tostring(root, encoding="unicode"))
+
+
 def svg_texts(svg: str) -> list[str]:
     """Wording drawn with <text>/<tspan> (whitespace-normalised)."""
     try:
@@ -269,6 +310,21 @@ class LogoPrompt:
         "Never imitate an existing trademark or famous logo. Return only the JSON object asked "
         "for."
     )
+
+    @classmethod
+    def system(cls, *, with_samples: bool) -> str:
+        """The brief with our house style, and the note on the attached reference images."""
+        from app.services import design_library  # noqa: PLC0415
+
+        parts = [cls.SYSTEM, design_library.HOUSE_STYLE_BRAND]
+        if with_samples:
+            parts.append(design_library.REFERENCE_NOTE)
+        parts.append(
+            "Metallic finishes are drawn with linearGradient fills of three or four stops "
+            "(for gold: deep amber, bright pale gold, mid gold); shadows and depth with "
+            "overlapping shapes, never filters."
+        )
+        return "\n\n".join(parts)
 
     @staticmethod
     def task(

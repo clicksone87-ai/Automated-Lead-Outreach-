@@ -104,6 +104,15 @@ async def draft_sweep(ctx: dict[str, Any]) -> int:
     return await lanes.enqueue_drafts(due)
 
 
+async def sent_from_gmail(ctx: dict[str, Any]) -> int:
+    """Record drafts a person already sent from Gmail (found in Sent Mail) as sent."""
+    async with session_scope() as session:
+        counts = await sending.sync_sent_drafts(session, get_adapters())
+    if counts["sent"]:
+        logger.info("drafts found sent in Gmail: %s", counts)
+    return counts["sent"]
+
+
 async def asset_backfill(ctx: dict[str, Any]) -> int:
     """Logos and website previews for leads a person reaches by hand, a few at a time."""
     from app.orchestrator import quota  # noqa: PLC0415
@@ -221,6 +230,7 @@ class SchedulerSettings:
         cron(fast_sweep, minute=set(range(1, 60, 5))),
         cron(heavy_picker, minute={4, 19, 34, 49}),
         cron(draft_sweep, minute={9, 24, 39, 54}),
+        cron(sent_from_gmail, minute={13, 43}),
         cron(reddit_deletion_sync, hour={4}, minute={7}),
         cron(daily_backup, hour={3}, minute={15}),
         cron(purge_trash, hour={3}, minute={45}),

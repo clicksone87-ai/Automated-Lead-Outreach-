@@ -15,6 +15,7 @@ from typing import Any, ClassVar
 from sqlalchemy import select
 
 from app.adapters.llm import LLMOutputError, LLMRequest, spare_primary
+from app.agents.branding import typefaces
 from app.agents.branding.agent import logo_text
 from app.agents.discovery.sources._html import main_text
 from app.agents.trades import trade_of
@@ -51,7 +52,7 @@ from app.orchestrator.budget import BudgetExceededError
 from app.orchestrator.errors import TransientAgentError
 from app.orchestrator.steps import FREE_ASSETS
 from app.policy.engine import PolicyEngine
-from app.services import runtime_settings
+from app.services import design_library, runtime_settings
 from app.services.email_links import preview_id_for, preview_url
 from app.services.not_useful import NotUsefulReason
 from app.services.not_useful_leads import stop
@@ -252,37 +253,53 @@ class WebsiteBuilderAgent:
             facts.name, facts.trade, [copy.headline, *(s.title for s in copy.services)]
         )
         style = ai_design.style_for(str(lead.id), trade.key, logo_family)
-        try:
-            raw = await designer.write(
-                ctx.session,
-                LLMRequest(
-                    agent=self.name,
-                    task=ai_design.design_task(
-                        facts,
-                        copy,
-                        colours=colours,
-                        fonts=fonts,
-                        has_logo=bool(logo_svg),
-                        style=style,
-                    ),
-                    system=ai_design.DESIGN_SYSTEM,
-                    kind="page",
-                    lead_id=lead.id,
-                    max_output_tokens=48_000,
-                ),
+        # Two of our own past websites in the same light or dark direction go with the brief.
+        dark = style.direction in ai_design.DARK_DIRECTIONS
+        mood_web = design_library.WEB_FOR_MOOD[typefaces.mood_of(trade.key)]
+        samples = design_library.references(
+            ctx.settings.design_library_dir, "website", str(lead.id),
+            categories=("dark", *mood_web) if dark else mood_web,
+            tone="dark" if dark else "light",
+        )  # fmt: skip
+        task = ai_design.design_task(
+            facts, copy, colours=colours, fonts=fonts, has_logo=bool(logo_svg), style=style
+        )
+        designs = ["ai", *VARIANTS]
+        problems: list[str] = []
+        # A page that shows a detail we do not have (a placeholder phone number, say) is
+        # designed once more with the exact problems named, rather than thrown away.
+        for attempt in (1, 2):
+            retry = (
+                "\n\nYOUR PREVIOUS PAGE WAS REJECTED because it showed details that are not in "
+                f"the facts: {problems[:6]}. Remove them completely (no placeholder numbers or "
+                "addresses either) and keep the same design."
+                if attempt == 2
+                else ""
             )
-            designs = ["ai", *VARIANTS]
-            page = ai_design.build_page(
-                raw, facts=facts, copy=copy, logo_svg=logo_svg,
-                notice=content["preview"]["notice"], agency=content["preview"]["agency"],
-                designs=designs, faces=style.faces,
-            )  # fmt: skip
-        except (BudgetExceededError, TransientAgentError, LLMOutputError, ValueError) as exc:
-            logger.info("AI website design skipped for %s: %s", lead.id, exc)
-            return {"used": False, "reason": f"{type(exc).__name__}: {str(exc)[:300]}"}
-        if page.problems:
-            logger.info("AI website design rejected for %s: %s", lead.id, page.problems[:5])
-            return {"used": False, "reason": "unverified facts", "problems": page.problems[:10]}
+            try:
+                raw = await designer.write(
+                    ctx.session,
+                    LLMRequest(
+                        agent=self.name, task=task + retry,
+                        system=ai_design.system(with_samples=bool(samples)), images=samples,
+                        kind="page", lead_id=lead.id, max_output_tokens=48_000,
+                    ),
+                )  # fmt: skip
+                page = ai_design.build_page(
+                    raw, facts=facts, copy=copy, logo_svg=logo_svg,
+                    notice=content["preview"]["notice"], agency=content["preview"]["agency"],
+                    designs=designs, faces=style.faces,
+                )  # fmt: skip
+            except (BudgetExceededError, TransientAgentError, LLMOutputError, ValueError) as exc:
+                logger.info("AI website design skipped for %s: %s", lead.id, exc)
+                return {"used": False, "reason": f"{type(exc).__name__}: {str(exc)[:300]}"}
+            problems = page.problems
+            if not problems:
+                break
+            logger.info("AI website design rejected for %s (attempt %d): %s", lead.id, attempt,
+                        problems[:5])  # fmt: skip
+        if problems:
+            return {"used": False, "reason": "unverified facts", "problems": problems[:10]}
         home = site / "index.html"
         (site / "design" / "ai").mkdir(parents=True, exist_ok=True)
         (site / "design" / "ai" / "index.html").write_text(page.html, encoding="utf-8")

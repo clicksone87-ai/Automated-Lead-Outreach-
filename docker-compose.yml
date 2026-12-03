@@ -12,12 +12,19 @@ x-backend: &backend
     REDIS_URL: redis://redis:6379/0
     DATA_DIR: /data
     SITE_BUILDER_DIR: /cache/site-builder
+    # our own past work as design references (private folders, never committed)
+    DESIGN_LIBRARY_DIR: /design-library
+    DESIGN_SAMPLES_DIR: /samples/design
+    WEBSITE_SAMPLES_DIR: /samples/websites
   volumes:
     - ./data:/data
     - sitebuilder:/cache/site-builder
     - ./backups:/backups
     - ./site-templates:/site-templates:ro
     - ./email-templates:/email-templates:ro
+    - ./design-library:/design-library
+    - ./Design Samples:/samples/design:ro
+    - ./Websites Samples:/samples/websites:ro
     - ./.env.example:/app/.env.example:ro  # checked by the config test
   depends_on:
     postgres:

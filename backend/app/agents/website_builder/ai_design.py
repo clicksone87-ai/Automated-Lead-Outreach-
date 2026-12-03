@@ -33,8 +33,25 @@ DESIGN_SYSTEM = (
     "truth: never invent reviews, testimonials, ratings, years in business, numbers of "
     "customers, awards, licences, prices, guarantees or response times. Avoid the look of a "
     "generic template or an AI page: no purple-to-pink gradients, no gradient text, no glowing "
-    "blobs everywhere, no emoji, no three identical cards with an icon on top as the only idea."
+    "blobs everywhere, no emoji, no three identical cards with an icon on top as the only idea, "
+    "no tracked-out ALL-CAPS label above every heading, no arrow appended to every button, no "
+    "numbered markers unless the content really is a sequence, no cream background with a "
+    "terracotta accent. Spend the boldness in one memorable place (usually the hero) and keep "
+    "everything around it quiet and disciplined. Write button text that says what happens "
+    "(Call 0113..., Ask for a quote), in sentence case."
 )
+DARK_DIRECTIONS = frozenset({"midnight", "industrial"})
+
+
+def system(*, with_samples: bool) -> str:
+    """The designer brief with our house style, and the note on the attached reference images."""
+    from app.services import design_library  # noqa: PLC0415
+
+    parts = [DESIGN_SYSTEM, design_library.HOUSE_STYLE_WEB]
+    if with_samples:
+        parts.append(design_library.REFERENCE_NOTE)
+    return "\n\n".join(parts)
+
 
 # Art directions a page is designed in; each lead gets one suited to its trade (`direction`).
 DIRECTIONS: dict[str, str] = {
@@ -42,8 +59,8 @@ DIRECTIONS: dict[str, str] = {
     "off-white background, thin rules, an asymmetric grid, small caps labels and one confident "
     "accent colour used sparingly.",
     "industrial": "Bold industrial: a dark charcoal hero with an oversized headline, solid "
-    "blocks of the brand colour, a strict grid, numbered services, angled section edges and "
-    "high-contrast buttons.",
+    "blocks of the brand colour, a strict grid, angled section edges and high-contrast "
+    "buttons.",
     "soft": "Soft modern: rounded 20-28px cards, light tints of the brand colour as section "
     "backgrounds, friendly geometric type, organic SVG shapes behind the hero, pill buttons.",
     "swiss": "Swiss precision: a strict 12-column grid, very large numerals and headings, black "
@@ -118,7 +135,10 @@ def design_task(
         for label, value in (("Phone", facts.phone), ("Email", facts.email),
                              ("Address", facts.address))
         if value
-    ) or "No phone, email or address is known: point every call to action at #contact."  # fmt: skip
+    ) or (
+        "No phone, email or address is known: show none at all (no placeholder numbers like "
+        "0000 or 555, no example addresses) and point every call to action at #contact."
+    )  # fmt: skip
     palette = ", ".join(colours[:3]) if colours else "choose a fitting palette for the trade"
     return (
         f"Design the complete home page for {facts.name}, a "
@@ -168,8 +188,11 @@ def _clean_css(css: str) -> str:
     return _CSS_EXPRESSION.sub("", css)
 
 
-def sanitize_page(raw: str, *, logo_svg: str, title: str, banner: str) -> str:
-    """Strip everything active or external, then add the logo, noindex and the preview banner."""
+def sanitize_page(
+    raw: str, *, logo_svg: str, title: str, banner: str, description: str = "", lang: str = ""
+) -> str:
+    """Strip everything active or external, then add the logo, noindex and the preview banner,
+    and the description and language from the verified copy (every model <meta> is removed)."""
     m = re.search(r"<!doctype html[\s\S]*</html>|<html[\s\S]*</html>", raw, re.I)
     text = m.group(0) if m else raw
     if len(text.encode()) > MAX_PAGE_BYTES:
@@ -209,13 +232,18 @@ def sanitize_page(raw: str, *, logo_svg: str, title: str, banner: str) -> str:
     head = soup.head
     for t in head.find_all("title"):
         t.decompose()
-    for tag_html in (
+    tags = [
         '<meta charset="utf-8">',
         '<meta name="viewport" content="width=device-width, initial-scale=1">',
         '<meta name="robots" content="noindex, nofollow">',
         f"<title>{html_lib.escape(title)}</title>",
-    ):
+    ]
+    if description:
+        tags.append(f'<meta name="description" content="{html_lib.escape(description)}">')
+    for tag_html in tags:
         head.insert(0, BeautifulSoup(tag_html, "html.parser"))
+    if lang:
+        soup.html["lang"] = lang
     slot = soup.select_one("[data-logo-slot]")
     if slot is not None:
         if logo_svg:
@@ -303,6 +331,8 @@ def build_page(
         raw,
         logo_svg=logo_svg,
         title=copy.seo_title or facts.name,
+        description=copy.seo_description,
+        lang=facts.language,
         banner=banner_html(notice, agency, designs),
     )
     problems = fact_problems(page, facts, copy)

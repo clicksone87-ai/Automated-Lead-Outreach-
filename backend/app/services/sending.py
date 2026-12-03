@@ -5,13 +5,15 @@ This module decides when and how to send, never whether; that is the policy gate
 
 from __future__ import annotations
 
+import imaplib
 import logging
 import uuid
 from datetime import UTC, datetime, time, timedelta
+from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import holidays
-from sqlalchemy import and_, literal, or_, select
+from sqlalchemy import and_, func, literal, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -232,6 +234,50 @@ async def mark_sent(session: AsyncSession, message_id: uuid.UUID, *, by: str) ->
                         f"(marked by {by})", lead_id=lead.id if lead else None, agent="outreach")  # fmt: skip
     await session.flush()
     return msg
+
+
+SENT_CHECK_BATCH = 60  # drafts looked up in Gmail per run (one IMAP login)
+
+
+async def sync_sent_drafts(
+    session: AsyncSession, adapters: Any, *, limit: int | None = SENT_CHECK_BATCH
+) -> dict[str, int]:
+    """Drafts a person already sent from Gmail are recorded as sent (lead to Completed,
+    cooldown started, follow-ups scheduled), exactly as if "Mark as sent" was pressed. A random
+    batch per run, so drafts that are never sent cannot keep the others from being checked."""
+    from app.adapters.gmail import SentQuery  # noqa: PLC0415
+
+    sent_states = getattr(adapters.email, "sent_states", None)
+    counts = {"checked": 0, "sent": 0, "still_drafts": 0, "gone": 0}
+    if sent_states is None:
+        return counts
+    query = select(Message).where(
+        Message.delivery_status == DeliveryStatus.DRAFTED,
+        Message.sent_at.is_(None),
+        Message.provider_id.is_not(None),
+    )
+    if limit is not None:
+        query = query.order_by(func.random()).limit(limit)
+    waiting = (await session.execute(query)).scalars().all()
+    if not waiting:
+        return counts
+    try:
+        states = await sent_states([
+            SentQuery(str(m.provider_id), m.to_email or "", m.subject or "",
+                      m.created_at - timedelta(days=1))
+            for m in waiting
+        ])  # fmt: skip
+    except (OSError, imaplib.IMAP4.error) as exc:
+        logger.warning("could not check Gmail for sent drafts: %s", exc)
+        return counts
+    for msg, state in zip(waiting, states, strict=True):
+        counts["checked"] += 1
+        if state == "sent":
+            await mark_sent(session, msg.id, by="found in Gmail Sent")
+            counts["sent"] += 1
+        else:
+            counts["still_drafts" if state == "draft" else "gone"] += 1
+    return counts
 
 
 async def schedule(session: AsyncSession, *, proposal: Proposal, to: str, at: datetime,

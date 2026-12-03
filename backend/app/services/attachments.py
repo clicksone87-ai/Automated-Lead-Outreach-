@@ -293,7 +293,7 @@ def template_flags(attachments: list[dict[str, Any]]) -> dict[str, bool]:
     """Which drafts the email template may say are attached."""
     kinds = attached_kinds(attachments)
     return {
-        "logos": "logo" in kinds,
+        "logos": bool(kinds & {"logo", "brand_board"}),
         "preview": any(k.startswith("preview") for k in kinds),
         "audit": "audit_pdf" in kinds,
     }

@@ -1,4 +1,4 @@
-"""Command line: python -m app.cli {seed|run-cycle|run-source KEY|run-lead ID|backup|check-providers|account-status|purge-demo|clean-leads [--dry-run]|map-not-useful|reopen-markets [--dry-run]|reopen-no-contact [--dry-run]|refresh-emails [--dry-run]|geonames-refresh|osm-sweep [N]}."""
+"""Command line: python -m app.cli {seed|run-cycle|run-source KEY|run-lead ID|backup|check-providers|account-status|purge-demo|clean-leads [--dry-run]|map-not-useful|reopen-markets [--dry-run]|reopen-no-contact [--dry-run]|refresh-emails [--dry-run]|build-design-library|sync-sent|redesign-lead ID|geonames-refresh|osm-sweep [N]}."""
 
 from __future__ import annotations
 
@@ -215,6 +215,51 @@ async def _fix_signatures(dry_run: bool) -> dict[str, object]:
     return {"dry_run": dry_run, **counts}
 
 
+async def _build_design_library() -> dict[str, object]:
+    """Turn the private sample folders into the design reference library."""
+    from app.services import design_library  # noqa: PLC0415
+
+    s = get_settings()
+    counts = await asyncio.to_thread(
+        design_library.build,
+        {"brand": s.design_samples_dir, "website": s.website_samples_dir},
+        s.design_library_dir,
+    )
+    return {"library": str(s.design_library_dir), **counts,
+            "categories": design_library.summary(s.design_library_dir)}  # fmt: skip
+
+
+async def _sync_sent() -> dict[str, object]:
+    """Record drafts already sent from Gmail (found in Sent Mail) as sent."""
+    from app.adapters.registry import get_adapters  # noqa: PLC0415
+    from app.services.sending import sync_sent_drafts  # noqa: PLC0415
+
+    async with session_scope() as session:  # every waiting draft, one Gmail login
+        return dict(await sync_sent_drafts(session, get_adapters(), limit=None))
+
+
+async def _redesign_lead(lead_id: str) -> dict[str, object]:
+    """Make the logos, brand boards and website preview of one lead again (no email is
+    written or sent)."""
+    import uuid  # noqa: PLC0415
+
+    from app.adapters.registry import get_adapters  # noqa: PLC0415
+    from app.orchestrator.agents import load_agents  # noqa: PLC0415
+    from app.orchestrator.pipeline import execute_step  # noqa: PLC0415
+
+    async def always(_session: object, _lead: uuid.UUID) -> bool:
+        return True
+
+    adapters, agents = get_adapters(), load_agents()
+    out: dict[str, object] = {"lead_id": lead_id}
+    for name in ("branding", "website_builder", "quality_check"):
+        outcome = await execute_step(agents[name], uuid.UUID(lead_id), adapters, get_settings(),
+                                     force_hook=always)  # fmt: skip
+        out[name] = outcome.reason
+    await adapters.fetcher.aclose()
+    return out
+
+
 async def _reopen_markets(dry_run: bool) -> dict[str, object]:
     """Open leads parked under the old target-country rule, or for a language without
     templates (now drafted in English), and send them to the fast lane."""
@@ -281,6 +326,9 @@ def main(argv: list[str] | None = None) -> int:
             "reopen-no-contact",
             "fix-signatures",
             "refresh-emails",
+            "build-design-library",
+            "sync-sent",
+            "redesign-lead",
         ],
     )
     parser.add_argument(
@@ -294,7 +342,7 @@ def main(argv: list[str] | None = None) -> int:
         help="clean-leads / reopen-markets / reopen-no-contact / refresh-emails: count, change nothing",
     )
     args = parser.parse_args(argv)
-    if args.command in ("run-source", "run-lead") and not args.target:
+    if args.command in ("run-source", "run-lead", "redesign-lead") and not args.target:
         parser.error(f"{args.command} needs a target")
     configure_logging()
     log_missing_integrations(get_settings())
@@ -302,6 +350,8 @@ def main(argv: list[str] | None = None) -> int:
         runner: Any = lambda: _run_one_source(args.target)  # noqa: E731
     elif args.command == "run-lead":
         runner = lambda: _run_one_lead(args.target)  # noqa: E731
+    elif args.command == "redesign-lead":
+        runner = lambda: _redesign_lead(args.target)  # noqa: E731
     elif args.command == "osm-sweep":
         runner = lambda: _osm_sweep(int(args.target) if args.target else None)  # noqa: E731
     elif args.command == "clean-leads":
@@ -323,6 +373,8 @@ def main(argv: list[str] | None = None) -> int:
             "purge-demo": _purge_demo,
             "geonames-refresh": _geonames_refresh,
             "map-not-useful": _map_not_useful,
+            "build-design-library": _build_design_library,
+            "sync-sent": _sync_sent,
         }[args.command]
     if sys.platform == "win32":
         # psycopg async needs the selector loop on Windows (containers are Linux); the

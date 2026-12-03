@@ -561,6 +561,10 @@ class ProposalAgent:
             .all()
         )
         for lg in logos[:3]:
+            board = (lg.assets or {}).get("board")
+            if board:  # the concept presented as a brand board, as our designers present it
+                out.append({"kind": "brand_board", "path": board,
+                            "filename": f"brand-board-{lg.variant}.jpg", "content_type": "image/jpeg"})  # fmt: skip
             # The full 1024 px rendering: the 512 px copy looked soft when opened full screen.
             sharp = lg.png_path or (lg.typography or {}).get("png_512")
             out.append({"kind": "logo", "path": sharp, "filename": f"logo-concept-{lg.variant}.png",

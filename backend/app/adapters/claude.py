@@ -5,6 +5,7 @@ is settled to the real usage afterwards.
 
 from __future__ import annotations
 
+import base64
 import json
 import logging
 from typing import Any, ClassVar, Literal, TypeVar, cast
@@ -50,6 +51,21 @@ def _prompt(request: LLMRequest) -> tuple[str, str]:
     return system, task
 
 
+def _content(request: LLMRequest, task: str) -> Any:
+    """The user turn: the reference images (our own past work) first, then the task."""
+    if not request.images:
+        return task
+    blocks: list[dict[str, Any]] = [
+        {"type": "image", "source": {
+            "type": "base64",
+            "media_type": "image/png" if img[:8] == b"\x89PNG\r\n\x1a\n" else "image/jpeg",
+            "data": base64.b64encode(img).decode(),
+        }}
+        for img in request.images
+    ]  # fmt: skip
+    return [*blocks, {"type": "text", "text": task}]
+
+
 class ClaudeDesigner:
     name: ClassVar[str] = "claude"
     is_mock: ClassVar[bool] = False
@@ -85,9 +101,14 @@ class ClaudeDesigner:
 
     async def _create(self, session: AsyncSession, request: LLMRequest, *, system: str,
                       messages: list[BetaMessageParam], max_tokens: int) -> Any:  # fmt: skip
-        reserved = await self._reserve(
-            session, request, len(system) + len(json.dumps(messages)), max_tokens
-        )
+        # An image costs about 1,600 input tokens whatever its base64 length (~4,800 chars here).
+        text = [m for m in messages if isinstance(m.get("content"), str)]
+        chars = len(system) + len(json.dumps(text)) + sum(
+            4_800 if b.get("type") == "image" else len(str(b.get("text", "")))
+            for m in messages if isinstance(m.get("content"), list)
+            for b in m["content"] if isinstance(b, dict)
+        )  # fmt: skip
+        reserved = await self._reserve(session, request, chars, max_tokens)
         config: BetaOutputConfigParam = {"effort": cast(Effort, self._effort)}
         try:
             # A request declined by the model's safety checks is re-run on the fallback model
@@ -131,7 +152,7 @@ class ClaudeDesigner:
             "\n\nReturn a single JSON object matching this JSON Schema, with no other text:\n"
             + json.dumps(schema.model_json_schema(), separators=(",", ":"))
         )
-        messages: list[BetaMessageParam] = [{"role": "user", "content": task}]
+        messages: list[BetaMessageParam] = [{"role": "user", "content": _content(request, task)}]
         last: Exception | None = None
         for _attempt in range(2):
             message = await self._create(
@@ -153,7 +174,8 @@ class ClaudeDesigner:
         """Free-form text (the website page as HTML)."""
         system, task = _prompt(request)
         message = await self._create(
-            session, request, system=system, messages=[{"role": "user", "content": task}],
+            session, request, system=system,
+            messages=[{"role": "user", "content": _content(request, task)}],
             max_tokens=max(request.max_output_tokens, PAGE_MAX_TOKENS),
         )  # fmt: skip
         text = self._text(message)

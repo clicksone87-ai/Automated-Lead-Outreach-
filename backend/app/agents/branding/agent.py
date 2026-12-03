@@ -22,18 +22,21 @@ from app.adapters.base import AdapterUnavailableError
 from app.adapters.fetcher import FetchError, RobotsDisallowedError
 from app.adapters.llm import LLMOutputError, LLMRequest
 from app.agents.audit.browser import GuardedBrowser
-from app.agents.branding import logo_sets, studio
+from app.agents.branding import board, logo_sets, studio, typefaces
 from app.agents.branding.extract import BrandExtraction, extract
 from app.agents.branding.logos import (
     STYLES,
     LogoPrompt,
     LogoSpec,
     SvgRejectedError,
+    has_background,
     outline_text,
     render_page,
     sanitize_svg,
+    strip_background,
     text_matches,
 )
+from app.agents.trades import trade_of
 from app.db.models import (
     Audit,
     BrandProfile,
@@ -52,7 +55,7 @@ from app.orchestrator.errors import TransientAgentError
 from app.orchestrator.steps import FREE_ASSETS
 from app.policy.engine import PolicyEngine
 from app.quality.images import compare
-from app.services import evidence
+from app.services import design_library, evidence
 from app.services.competitors import competitor_domains
 from app.services.not_useful import NotUsefulReason
 from app.services.not_useful_leads import stop
@@ -243,11 +246,27 @@ class BrandingAgent:
         designer = ctx.adapters.designer
         if free and designer and not await quota.free_design_room(ctx.session, ctx.settings):
             designer = None  # today's design requests are kept for new leads
+        # Two pieces of our own past brand work suited to the trade go with every request.
+        trade = trade_of(text, industry)
+        mood = typefaces.mood_of(trade.key)
+        tagline = trade.label if language == "en" else ""  # the trade label is English
+        samples = design_library.references(
+            ctx.settings.design_library_dir, "brand", lead.id.hex,
+            categories=design_library.BRAND_FOR_MOOD[mood],
+            tone="dark" if mood in ("sturdy", "refined") else "light",
+        ) if designer else []  # fmt: skip
         # The slow part is the model writing each SVG, so all concepts are requested at once;
         # rendering and saving stay sequential on this session and one browser.
         asks = [
             self._spec(
-                ctx, lead, designer, task=task, style=style, mock=mock, fallback=in_house[style]
+                ctx,
+                lead,
+                designer,
+                task=task,
+                style=style,
+                mock=mock,
+                fallback=in_house[style],
+                samples=samples,
             )
             for _, style, task, mock in jobs
         ]
@@ -272,14 +291,14 @@ class BrandingAgent:
                     await self._save_concept(
                         ctx, lead, browser, variant=variant, style=style, task=task, text=text,
                         language=language, references=references, spec=spec, svg=svg,
-                        attempts=attempts,
+                        attempts=attempts, tagline=tagline,
                     )
                 )  # fmt: skip
         return made
 
     async def _spec(
         self, ctx: AgentContext, lead: Lead, designer: Any, *, task: str, style: str,
-        mock: dict[str, Any], fallback: studio.StudioSpec,
+        mock: dict[str, Any], fallback: studio.StudioSpec, samples: list[bytes] | None = None,
     ) -> tuple[LogoSpec | None, str | None, int]:  # fmt: skip
         """Ask the design models (DESIGN_PROVIDER_ORDER) for one concept, then the LLM, each
         with one repair attempt; the in-house design stands in when there is no budget or quota
@@ -288,7 +307,11 @@ class BrandingAgent:
         models = [m for m in (designer, None if free else ctx.adapters.llm) if m]
         attempts = 0
         for model in models:
-            result = await self._ask(ctx, lead, model, task=task, style=style, mock=mock)
+            # Only the design models see the reference images (the text fallback reads none).
+            images = (samples or []) if model is designer else []
+            result = await self._ask(
+                ctx, lead, model, task=task, style=style, mock=mock, images=images
+            )
             attempts += result[2]
             if result[0] is not None and result[1] is not None:
                 return result[0], result[1], attempts
@@ -296,7 +319,7 @@ class BrandingAgent:
 
     async def _ask(
         self, ctx: AgentContext, lead: Lead, model: Any, *, task: str, style: str,
-        mock: dict[str, Any],
+        mock: dict[str, Any], images: list[bytes] | None = None,
     ) -> tuple[LogoSpec | None, str | None, int]:  # fmt: skip
         spec: LogoSpec | None = None
         attempts = 0
@@ -308,7 +331,8 @@ class BrandingAgent:
                         LLMRequest(
                             agent=self.name,
                             task=task,
-                            system=LogoPrompt.SYSTEM,
+                            system=LogoPrompt.system(with_samples=bool(images)),
+                            images=list(images or []),
                             kind="logo",
                             lead_id=lead.id,
                             max_output_tokens=6000,
@@ -341,12 +365,13 @@ class BrandingAgent:
         spec: LogoSpec,
         svg: str,
         attempts: int,
+        tagline: str = "",
     ) -> LogoConcept:
         owner = lead.id.hex
         # Spelling is checked on the model's own <text>; then the wording is outlined from the
         # bundled typeface so the logo looks as designed on any computer.
         text_check = text_matches(svg, text)
-        svg = outline_text(svg)
+        svg = outline_text(strip_background(svg))
         svg_path = ctx.adapters.storage.save_bytes(
             f"logos/{owner}/concept-{variant}.svg", svg.encode("utf-8")
         )
@@ -359,6 +384,10 @@ class BrandingAgent:
         assets = await self._logo_set(
             ctx, browser, owner=owner, variant=variant, svg=svg, svg_path=svg_path,
             full_png=png_paths[LOGO_SIZES[0]], mark_raw=spec.mark_svg,
+        )  # fmt: skip
+        assets["board"] = await self._board(
+            ctx, browser, owner=owner, variant=variant, svg=svg, spec=spec, name=text,
+            tagline=tagline,
         )  # fmt: skip
         main_png = ctx.adapters.storage.read_bytes(png_paths[LOGO_SIZES[0]])
         sims = compare(main_png, references)
@@ -408,6 +437,38 @@ class BrandingAgent:
                 setattr(row, k, v)
         await ctx.session.flush()
         return row
+
+    @staticmethod
+    async def _board(
+        ctx: AgentContext, browser: GuardedBrowser, *, owner: str, variant: int, svg: str,
+        spec: LogoSpec, name: str, tagline: str,
+    ) -> str | None:  # fmt: skip
+        """The concept presented as a brand board (JPEG), as our designers present identities."""
+        mark = ""
+        if spec.mark_svg:
+            try:
+                mark = outline_text(sanitize_svg(spec.mark_svg))
+            except SvgRejectedError:
+                mark = ""
+        # A mark drawn on its own tile is an app icon already: it is shown as it is, not reversed.
+        mark_rev = mark if has_background(mark) else logo_sets.reversed_(mark) if mark else ""
+        html = board.board_html(
+            name=name, tagline=tagline, logo_svg=svg, logo_reversed=logo_sets.reversed_(svg),
+            mark_svg=mark, mark_reversed=mark_rev,
+            palette=list(spec.palette), font_family=spec.font_family,
+            agency=ctx.settings.sender_business_name or "Clicksone",
+        )  # fmt: skip
+        try:
+            png = await browser.render_png(html, width=board.W, height=board.H, transparent=False)
+        except Exception as exc:
+            logger.warning("brand board for concept %d not rendered: %s", variant, exc)
+            return None
+        with Image.open(io.BytesIO(png)) as im:
+            buf = io.BytesIO()
+            im.convert("RGB").save(buf, "JPEG", quality=90, optimize=True, progressive=True)
+        return ctx.adapters.storage.save_bytes(
+            f"logos/{owner}/concept-{variant}-board.jpg", buf.getvalue()
+        )
 
     @staticmethod
     async def _logo_set(

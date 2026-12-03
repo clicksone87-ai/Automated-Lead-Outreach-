@@ -21,6 +21,8 @@ import re
 import smtplib
 import time
 from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import datetime
 from typing import Any, ClassVar
 from urllib.parse import quote, urlencode
 
@@ -88,6 +90,16 @@ def _holds(imap: Any, folder: str, message_id: str) -> bool:
         return False
     typ, data = imap.search(None, "HEADER", "Message-ID", f'"{message_id}"')
     return typ == "OK" and bool(data and data[0])
+
+
+@dataclass(frozen=True, slots=True)
+class SentQuery:
+    """One of our drafts to look for in Sent Mail."""
+
+    message_id: str
+    to: str
+    subject: str
+    since: datetime
 
 
 class GmailEmail:
@@ -167,6 +179,37 @@ class GmailEmail:
         finally:
             with contextlib.suppress(OSError, imaplib.IMAP4.error):
                 imap.logout()
+
+    @staticmethod
+    def _state(imap: Any, folders: tuple[str, str], draft: SentQuery) -> str:
+        sent, drafts = folders
+        if _holds(imap, sent, draft.message_id):
+            return "sent"
+        # Gmail may give a sent draft a new Message-ID: match recipient and subject instead.
+        if draft.to and draft.subject and imap.select(f'"{sent}"', readonly=True)[0] == "OK":
+            day = draft.since.strftime("%d-%b-%Y")
+            clean = draft.subject.replace('"', " ")[:120]
+            typ, data = imap.search(
+                None, "SINCE", day, "TO", f'"{draft.to}"', "SUBJECT", f'"{clean}"'
+            )
+            if typ == "OK" and data and data[0]:
+                return "sent"
+        return "draft" if _holds(imap, drafts, draft.message_id) else "gone"
+
+    def _sent_states(self, drafts: list[SentQuery]) -> list[str]:
+        imap = self._imap_factory(*self._imap)
+        try:
+            imap.login(self.sender, self._password)
+            folders = (_special_folder(imap, "\\Sent", "[Gmail]/Sent Mail"), _drafts_folder(imap))
+            return [self._state(imap, folders, d) for d in drafts]
+        finally:
+            with contextlib.suppress(OSError, imaplib.IMAP4.error):
+                imap.logout()
+
+    async def sent_states(self, drafts: list[SentQuery]) -> list[str]:
+        """Where each of our drafts is now: "sent" (in Sent Mail), "draft" (still waiting) or
+        "gone" (deleted without sending). One login; reads only, changes nothing."""
+        return await asyncio.to_thread(self._sent_states, drafts)
 
     async def trash_draft(self, message_id: str) -> bool:
         """Move our own unsent draft to the Gmail Trash; False when it is not in Drafts

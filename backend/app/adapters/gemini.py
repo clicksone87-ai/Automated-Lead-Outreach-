@@ -374,8 +374,14 @@ class GeminiLLM:
             p for p in (request.system.strip(), wrapped.rules if wrapped else "") if p
         )
         task = request.task.strip() + (f"\n\nDATA:\n{wrapped.blocks}" if wrapped else "")
+        parts: list[dict[str, Any]] = [{"text": task}]
+        for img in request.images:  # design references from our own past work
+            mime = "image/png" if img[:8] == b"\x89PNG\r\n\x1a\n" else "image/jpeg"
+            parts.append(
+                {"inline_data": {"mime_type": mime, "data": base64.b64encode(img).decode()}}
+            )
         body: dict[str, Any] = {
-            "contents": [{"role": "user", "parts": [{"text": task}]}],
+            "contents": [{"role": "user", "parts": parts}],
             "generationConfig": {
                 "responseMimeType": "text/plain",
                 "maxOutputTokens": min(max(request.max_output_tokens, 256), PAGE_MAX_TOKENS),

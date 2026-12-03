@@ -132,6 +132,11 @@ class Settings(BaseSettings):
     ai_website_design: bool = True
     # Gemini heavy-lane requests the free asset backfill leaves for real leads each day
     free_design_reserve: int = Field(default=30, ge=0)
+    # Our own past work as design references (private, never committed): the raw sample
+    # folders and the library built from them (`python -m app.cli build-design-library`)
+    design_library_dir: Path = Path("design-library")
+    design_samples_dir: Path = Path("Design Samples")
+    website_samples_dir: Path = Path("Websites Samples")
 
     # LLM fallback when Gemini's daily cap is used up (scoring and drafting only)
     llm_fallback_provider: str = "groq"  # groq | "" (off)
