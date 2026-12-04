@@ -130,14 +130,19 @@ class Settings(BaseSettings):
     claude_design_effort: str = Field(default="medium", pattern=r"^(low|medium|high|xhigh|max)$")
     openai_api_key: SecretStr | None = None
     openai_design_model: str = "gpt-5"
-    design_provider_order: str = "claude,openai,gemini"
+    design_provider_order: str = "claude,openai,gemini,openrouter"
+    # OpenRouter's free models (one account, its own free limits) design when Gemini cannot
+    openrouter_api_key: SecretStr | None = None
+    openrouter_design_model: str = "openrouter/free"
     ai_website_design: bool = True
     # Gemini heavy-lane requests the free asset backfill leaves for real leads each day
     free_design_reserve: int = Field(default=30, ge=0)
     # Our own past work as design references (private, never committed): the raw sample
     # folders and the library built from them (`python -m app.cli build-design-library`)
-    # Photos for the AI website: Pexels when this free key is set, otherwise Openverse (no key)
+    # Photos for the AI website, tried in this order: Pexels and Pixabay when their free keys
+    # are set, then Openverse (no key), then a generated scene from Pollinations (no key)
     pexels_api_key: SecretStr | None = None
+    pixabay_api_key: SecretStr | None = None
     design_library_dir: Path = Path("design-library")
     design_samples_dir: Path = Path("Design Samples")
     website_samples_dir: Path = Path("Websites Samples")
@@ -472,6 +477,9 @@ def integration_status(s: Settings) -> dict[str, IntegrationStatus]:
         ("openai", "OpenAI (logo and website design)", ("OPENAI_API_KEY",),
          _has(s.openai_api_key), True, "https://platform.openai.com/api-keys",
          "openai" in s.design_order),
+        ("openrouter", "OpenRouter free models (design after Gemini)", ("OPENROUTER_API_KEY",),
+         _has(s.openrouter_api_key), False, "https://openrouter.ai/keys",
+         "openrouter" in s.design_order),
         # Open data sources that need no key
         ("rss", "RSS / Atom feeds", (), True, False, "", True),
         ("web", "Public websites & directories", (), True, False, "", True),

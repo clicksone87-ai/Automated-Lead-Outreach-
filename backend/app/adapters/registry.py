@@ -36,7 +36,7 @@ from app.adapters.google import (
 from app.adapters.groq import FallbackLLM, GroqLLM
 from app.adapters.llm import LLMAdapter, MockLLM
 from app.adapters.mailbox import DisabledMailbox, ImapMailbox, MailboxAdapter, MockMailbox
-from app.adapters.openai_design import OpenAIDesigner
+from app.adapters.openai_design import OpenAIDesigner, OpenRouterDesigner
 from app.adapters.search import DisabledSearch, MockSearch, SearchAdapter
 from app.adapters.search_free import ExaSearch, FallbackSearch, SerperPlaces, SerperSearch
 from app.adapters.search_router import (
@@ -106,6 +106,9 @@ def _designer(
         ),
         "openai": lambda: OpenAIDesigner(_key(s.openai_api_key), s.openai_design_model),
         "gemini": lambda: GeminiDesigner(gemini) if gemini is not None else None,
+        "openrouter": lambda: OpenRouterDesigner(
+            _key(s.openrouter_api_key), s.openrouter_design_model
+        ),
     }
     designers = [
         d for n in s.design_order if n in builders and ready(n) and (d := builders[n]()) is not None

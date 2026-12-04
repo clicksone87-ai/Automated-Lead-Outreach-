@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from datetime import timedelta
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
 import httpx
 from PIL import Image, ImageChops, ImageStat
@@ -33,9 +33,11 @@ Image.MAX_IMAGE_PIXELS = 80_000_000
 
 OPENVERSE = "https://api.openverse.org/v1/images/"
 OPENVERSE_SOURCES = "rawpixel,stocksnap"
+PIXABAY = "https://pixabay.com/api/"
+POLLINATIONS = "https://image.pollinations.ai/prompt/"
 PEXELS = "https://api.pexels.com/v1/search"
 UA = "ClicksoneLeads/1.0 (website previews)"
-NO_CREDIT = {"cc0", "pdm", "pexels"}
+NO_CREDIT = {"cc0", "pdm", "pexels", "pixabay", "generated"}
 CACHE_TTL = timedelta(days=30)
 MAX_BYTES = 12_000_000
 SLOTS = ("hero", "work", "detail", "space")
@@ -108,25 +110,36 @@ async def _allowed(url: str) -> bool:
 
 
 async def _search(
-    client: httpx.AsyncClient, session: AsyncSession, query: str, *, wide: bool, pexels_key: str
-) -> list[dict[str, Any]]:
-    """Candidates for one query (cached), each {url, alt, license, credit}."""
+    client: httpx.AsyncClient, session: AsyncSession, query: str, *, wide: bool, provider: str,
+    api_key: str = "",
+) -> list[dict[str, Any]]:  # fmt: skip
+    """Candidates for one query from one library (cached), each {url, alt, license, credit}."""
     from app.services import cache  # noqa: PLC0415
 
-    provider = "pexels" if pexels_key else "openverse"
     key = cache.make_key("stock", {"p": provider, "q": query, "wide": wide, "v": 2})
     hit = await cache.get(session, key)
     if hit is not None:
         return list(hit.get("items", []))
     items: list[dict[str, Any]] = []
     try:
-        if pexels_key:
-            r = await client.get(PEXELS, headers={"Authorization": pexels_key}, params={
+        if provider == "pexels":
+            r = await client.get(PEXELS, headers={"Authorization": api_key}, params={
                 "query": query, "per_page": 15, "orientation": "landscape" if wide else "",
             })  # fmt: skip
             r.raise_for_status()
             items = [{"url": p["src"]["large2x"], "alt": p.get("alt") or query,
                       "license": "pexels", "credit": ""} for p in r.json().get("photos", [])]  # fmt: skip
+        elif provider == "pixabay":
+            # Pixabay asks for its results to be cached (they are) and its images downloaded
+            # to our own server rather than linked (they are saved inside the preview).
+            r = await client.get(PIXABAY, params={
+                "key": api_key, "q": query, "image_type": "photo", "safesearch": "true",
+                "per_page": 20, "min_width": 1200, "order": "popular",
+                **({"orientation": "horizontal"} if wide else {}),
+            })  # fmt: skip
+            r.raise_for_status()
+            items = [{"url": p["largeImageURL"], "alt": p.get("tags") or query,
+                      "license": "pixabay", "credit": ""} for p in r.json().get("hits", [])]  # fmt: skip
         else:
             # Only the curated stock collections: open searches across every source returned
             # loosely matched pictures (a jet for "technician", a basket for "radiator").
@@ -221,7 +234,7 @@ def contact_sheet(candidates: dict[str, list[_Candidate]]) -> bytes:
 
 async def photos_for(
     session: AsyncSession, site: Path, *, trade_key: str, seed: str, pexels_key: str = "",
-    client: httpx.AsyncClient | None = None, judge: Judge | None = None,
+    pixabay_key: str = "", client: httpx.AsyncClient | None = None, judge: Judge | None = None,
 ) -> list[Photo]:  # fmt: skip
     """Up to four photos (hero, work, detail, space) saved in `site`/images; fewer (or none)
     when the libraries have nothing suitable. With a judge, a vision model picks the photo
@@ -232,6 +245,8 @@ async def photos_for(
     http = client or httpx.AsyncClient(
         timeout=httpx.Timeout(30, connect=10), headers={"User-Agent": UA}, follow_redirects=True
     )
+    libraries = [(p, k) for p, k in (("pexels", pexels_key), ("pixabay", pixabay_key)) if k]
+    libraries.append(("openverse", ""))
     candidates: dict[str, list[_Candidate]] = {}
     used: set[str] = set()
     try:
@@ -240,7 +255,12 @@ async def photos_for(
             want = PER_SLOT if judge else 1
             found: list[_Candidate] = []
             for query in queries.get(slot, ()):
-                items = await _search(http, session, query, wide=wide, pexels_key=pexels_key)
+                items: list[dict[str, Any]] = []
+                for provider, api_key in libraries:  # the first library with results
+                    items = await _search(http, session, query, wide=wide, provider=provider,
+                                          api_key=api_key)  # fmt: skip
+                    if items:
+                        break
                 items = [i for i in items if i["url"] not in used]
                 # a stable choice per lead among the results, so leads differ
                 items.sort(key=lambda i: hashlib.sha1(f"{seed}:{i['url']}".encode(),
@@ -249,6 +269,8 @@ async def photos_for(
                 found += await _good(http, items[:8], wide=wide, limit=want - len(found))
                 if len(found) >= want:
                     break
+            if not found:  # no stock photo fits: a generated scene of the trade instead
+                found = await _generated(http, trade_key, slot, seed)
             if found:
                 candidates[slot] = found
                 used.update(c.url for c in found)  # never the same photo in two places
@@ -300,3 +322,41 @@ async def _good(
         if im is not None:
             out.append(_Candidate(im, url, item))
     return out
+
+
+SCENE = {
+    "hero": "an inviting, finished result of their work in a bright modern home",
+    "work": "close view of hands and professional tools doing the work, faces not shown",
+    "detail": "a detailed close-up of the equipment or material of the trade",
+    "space": "a calm, finished modern room or building showing the result",
+}
+
+
+async def _generated(
+    http: httpx.AsyncClient, trade_key: str, slot: str, seed: str
+) -> list[_Candidate]:
+    """One generated scene photo (Pollinations, free, no key) for a place no stock photo fits;
+    no text or recognisable faces, so it never pretends to show the business's own staff."""
+    trade = trade_key.replace("_", " ") if trade_key != "generic" else "local service"
+    prompt = (
+        f"Professional editorial photograph for a {trade} business website, {SCENE[slot]}, "
+        "natural light, realistic, high detail, no text, no logos, no watermark"
+    )
+    width, height = (1600, 900) if slot == "hero" else (1200, 900)
+    number = int(hashlib.sha1(f"{seed}:{slot}".encode(), usedforsecurity=False).hexdigest()[:6], 16)
+    url = (
+        f"{POLLINATIONS}{quote(prompt)}?width={width}&height={height}&nologo=true"
+        f"&seed={number}&model=flux"
+    )
+    item = {"url": url, "alt": f"{trade} {slot}", "license": "generated", "credit": ""}
+    try:
+        r = await http.get(url, timeout=httpx.Timeout(90, connect=10))
+    except httpx.HTTPError as exc:
+        logger.info("generated photo for %s unavailable: %s", slot, exc)
+        return []
+    im = (
+        await asyncio.to_thread(_usable, r.content, wide=slot == "hero")
+        if r.status_code == 200
+        else None
+    )
+    return [_Candidate(im, url, item)] if im is not None else []

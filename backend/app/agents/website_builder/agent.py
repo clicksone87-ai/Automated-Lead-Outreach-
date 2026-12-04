@@ -281,10 +281,11 @@ class WebsiteBuilderAgent:
             tone="dark" if dark else "light",
         )  # fmt: skip
         # Real photographs for the trade (free stock, saved inside the preview).
-        pexels = ctx.settings.pexels_api_key
+        pexels, pixabay = ctx.settings.pexels_api_key, ctx.settings.pixabay_api_key
         photos = await self._photos(
             ctx.session, site, trade_key=trade.key, seed=str(lead.id),
             pexels_key=pexels.get_secret_value() if pexels else "",
+            pixabay_key=pixabay.get_secret_value() if pixabay else "",
             judge=self._photo_judge(ctx, lead, trade.noun or trade.label or facts.trade),
         )  # fmt: skip
         task = ai_design.design_task(

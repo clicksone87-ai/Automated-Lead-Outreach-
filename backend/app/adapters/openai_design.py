@@ -60,14 +60,17 @@ def _user(request: LLMRequest) -> Any:
 class OpenAIDesigner:
     name: ClassVar[str] = "openai"
     is_mock: ClassVar[bool] = False
+    page_tokens: ClassVar[int] = PAGE_MAX_TOKENS
 
     def __init__(
         self, api_key: str, model: str, *, prices: dict[str, ModelPrice] | None = None,
-        client: Any = None,
+        client: Any = None, base_url: str | None = None,
     ) -> None:  # fmt: skip
         self.model = model
         self._prices = prices or {}
-        self._client = client or openai.AsyncOpenAI(api_key=api_key, max_retries=2, timeout=600)
+        self._client = client or openai.AsyncOpenAI(
+            api_key=api_key, base_url=base_url, max_retries=2, timeout=600
+        )
 
     def _price(self) -> ModelPrice:
         return self._prices.get(self.model) or PRICES.get(self.model) or FALLBACK_PRICE
@@ -78,7 +81,7 @@ class OpenAIDesigner:
     ) -> str:  # fmt: skip
         estimate = _cost(self._price(), _prompt_chars(messages) / 3.0, max_tokens)
         reserved = await budget.charge(
-            session, provider="openai", agent=request.agent, amount_usd=round(estimate, 6),
+            session, provider=self.name, agent=request.agent, amount_usd=round(estimate, 6),
             lead_id=request.lead_id, description=f"{self.model} {request.kind}",
         )  # fmt: skip
         body: dict[str, Any] = {
@@ -134,5 +137,21 @@ class OpenAIDesigner:
         ]
         return await self._complete(
             session, request, messages,
-            max_tokens=max(request.max_output_tokens, PAGE_MAX_TOKENS), json_mode=False,
+            max_tokens=self.page_tokens, json_mode=False,
         )  # fmt: skip
+
+
+OPENROUTER_BASE = "https://openrouter.ai/api/v1"
+
+
+class OpenRouterDesigner(OpenAIDesigner):
+    """OpenRouter's free models through its OpenAI-compatible API: no cost, so the zero budget
+    never blocks it; free models have smaller output limits than the paid designers."""
+
+    name: ClassVar[str] = "openrouter"
+    page_tokens: ClassVar[int] = 16_000
+
+    def __init__(self, api_key: str, model: str, *, client: Any = None) -> None:
+        free = ModelPrice(input_per_mtok=0.0, output_per_mtok=0.0)
+        super().__init__(api_key, model, prices={model: free}, client=client,
+                         base_url=OPENROUTER_BASE)  # fmt: skip

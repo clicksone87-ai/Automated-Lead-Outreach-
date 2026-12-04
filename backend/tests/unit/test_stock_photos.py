@@ -118,6 +118,42 @@ async def test_without_a_verdict_the_first_candidates_are_used(
     assert [p.slot for p in photos] == ["hero", "work", "detail", "space"]
 
 
+async def test_pixabay_comes_first_when_its_key_is_set(tmp_path: Path, offline: Any) -> None:
+    asked: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        asked.append(request.url.host)
+        if request.url.host == "pixabay.com":
+            assert request.url.params["key"] == "k" and request.url.params["image_type"] == "photo"
+            q = request.url.params["q"]
+            return httpx.Response(200, json={"hits": [
+                {"largeImageURL": f"https://cdn.example/{q}.jpg", "tags": f"{q}, home"}]})  # fmt: skip
+        return httpx.Response(200, content=_scene())
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    photos = await stock_photos.photos_for(None, tmp_path, trade_key="heating", seed="s",  # type: ignore[arg-type]
+                                           pixabay_key="k", client=client)  # fmt: skip
+    assert len(photos) == 4 and all(p.license == "pixabay" and not p.credit for p in photos)
+    assert "api.openverse.org" not in asked  # the keyed library answered
+
+
+async def test_a_generated_scene_fills_a_place_no_stock_photo_fits(
+    tmp_path: Path, offline: Any
+) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "api.openverse.org":
+            return httpx.Response(200, json={"results": []})  # nothing in the library
+        assert request.url.host == "image.pollinations.ai"
+        assert "no text" in request.url.path and request.url.params["nologo"] == "true"
+        return httpx.Response(200, content=_scene())
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    photos = await stock_photos.photos_for(None, tmp_path, trade_key="heating", seed="s",  # type: ignore[arg-type]
+                                           client=client)  # fmt: skip
+    assert [p.slot for p in photos] == ["hero", "work", "detail", "space"]
+    assert all(p.license == "generated" for p in photos)
+
+
 def test_clip_art_and_cut_outs_are_not_used_as_photos() -> None:
     from PIL import ImageDraw  # noqa: PLC0415
 

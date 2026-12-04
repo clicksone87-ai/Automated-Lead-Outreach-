@@ -93,6 +93,11 @@ _CSS_EXPRESSION = re.compile(r"expression\s*\(|behaviou?r\s*:|-moz-binding", re.
 _DIGITS = re.compile(r"\d[\d\s().+/-]*\d|\d")
 _EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
 _STEP_NUMBERS = frozenset({"1", "2", "3", "01", "02", "03"})
+_PROMISE = re.compile(
+    r"\b(guarantee[ds]?|warrant(y|ies)|award[- ]winning|certified|accredited|insured|"
+    r"licensed|24/7|five[- ]star|5[- ]star)\b",
+    re.I,
+)
 
 
 @dataclass(slots=True)
@@ -366,6 +371,12 @@ def fact_problems(page: str, facts: SiteFacts, copy: SiteCopy) -> list[str]:
     for email in _EMAIL.findall(visible + " " + links):
         if email.lower() not in known:
             problems.append(f"unverified email: {email[:60]}")
+    # Promises only the business can make (the brief forbids them; a model still writes them).
+    problems += [
+        f"unverified promise: {m.group(0)}"
+        for m in _PROMISE.finditer(visible)
+        if m.group(0).casefold() not in corpus.casefold()
+    ]
     if facts.name.casefold() not in visible.casefold():
         problems.append("business name missing")
     if not soup.find("h1"):

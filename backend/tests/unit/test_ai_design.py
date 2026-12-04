@@ -162,7 +162,10 @@ def _ctx(designer: Any) -> Any:
     return SimpleNamespace(
         adapters=SimpleNamespace(designer=designer),
         settings=SimpleNamespace(
-            ai_website_design=True, design_library_dir=Path("no-library"), pexels_api_key=None
+            ai_website_design=True,
+            design_library_dir=Path("no-library"),
+            pexels_api_key=None,
+            pixabay_api_key=None,
         ),
         session=None,
     )

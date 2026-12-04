@@ -174,7 +174,16 @@ for our drafts; one found there is recorded as sent (lead to Completed, cooldown
 as if Mark as sent had been pressed. Run it now for all drafts with
 `docker compose exec api python -m app.cli sync-sent`.
 
-**Free designs.** `DESIGN_PROVIDER_ORDER` ends with `gemini`, the free design model: it designs
+**Photos on the AI website.** Each page gets up to four real photos (hero, work, detail,
+space) for the trade: from Pexels and Pixabay when `PEXELS_API_KEY` / `PIXABAY_API_KEY` are
+set, otherwise Openverse's curated Rawpixel and StockSnap photos (no key), and a generated scene
+from Pollinations (no key) for a place nothing fits. Black and white, sepia and clip art are
+filtered out, one vision request picks the photo that fits each place, and the photos are saved
+inside the preview. Use one key per service and stay within its free limits: rotating several
+accounts' keys to get around a provider's limits breaks its terms.
+
+**Free designs.** `DESIGN_PROVIDER_ORDER` ends with `gemini,openrouter` (OpenRouter's free
+models, `OPENROUTER_API_KEY`, design when Gemini cannot); `gemini`, the free design model: it designs
 the logo concepts and a full one-page website for each lead from the daily Gemini quota (heavy
 lane). Each lead gets its own art direction and font pairing suited to its trade; the bundled
 open-licence typefaces (`backend/app/agents/branding/fonts/`) are embedded in the page and the

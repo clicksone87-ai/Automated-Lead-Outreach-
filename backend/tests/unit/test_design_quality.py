@@ -97,6 +97,9 @@ def test_the_page_gets_its_fonts_and_numbered_services_are_not_claims() -> None:
     five = ai_design.build_page(raw.replace("<b>04</b>", "<b>05</b>"), facts=FACTS, copy=COPY,
                                 logo_svg="", notice="P", agency="C", designs=["ai"])  # fmt: skip
     assert five.problems == ["unverified number: 05"]
+    promise = ai_design.build_page(raw.replace("Gutters", "Quality Guaranteed"), facts=FACTS,
+                                   copy=COPY, logo_svg="", notice="P", agency="C", designs=["ai"])  # fmt: skip
+    assert promise.problems == ["unverified promise: Guaranteed"]
 
 
 @dataclass
