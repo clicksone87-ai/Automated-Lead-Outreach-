@@ -1,0 +1,62 @@
+# Shares the existing PostgreSQL and Redis containers. Only these three screen services are defined.
+name: leads-view
+services:
+  api:
+    image: leads-backend:view-b1966e5
+    restart: unless-stopped
+    read_only: true
+    tmpfs: [/tmp]
+    command: [uvicorn, "manual_api:app", --app-dir, /session, --host, 0.0.0.0, --port, "8000", --no-access-log]
+    environment:
+      DATABASE_URL: postgresql+psycopg://leads:leads@postgres:5432/leads
+      PGOPTIONS: "-c default_transaction_read_only=on"
+      REDIS_URL: redis://redis:6379/0
+      DATA_DIR: /data
+      DESIGN_LIBRARY_DIR: /design-library
+      OUTREACH_EMAIL_MODE: provider
+      GMAIL_DAILY_SEND_CAP: "0"
+      OSM_SWEEP_ENABLED: "false"
+      SOCIAL_SOURCES_ENABLED: "false"
+      AI_WEBSITE_DESIGN: "false"
+      ALL_COUNTRIES_OUTREACH_ENABLED: "false"
+    volumes:
+      - ./manual_api.py:/session/manual_api.py:ro
+      - ../data:/data:ro
+      - ../design-library:/design-library:ro
+    healthcheck:
+      test: ["CMD","curl","-fsS","http://127.0.0.1:8000/api/health"]
+      interval: 15s
+      timeout: 6s
+      retries: 6
+  dashboard:
+    image: leads-dashboard:manual-team
+    restart: unless-stopped
+    read_only: true
+    tmpfs: [/tmp]
+    environment:
+      NEXT_TELEMETRY_DISABLED: "1"
+  caddy:
+    image: caddy:2.8-alpine
+    entrypoint: ["/bin/sh", "-ec"]
+    command: ["cat /etc/caddy/previews.caddy /etc/caddy/team.caddy > /tmp/Caddyfile && exec caddy run --config /tmp/Caddyfile --adapter caddyfile"]
+    restart: unless-stopped
+    networks: [default, local_ports]
+    environment:
+      TEAM_REMOTE_LOGIN: ${TEAM_REMOTE_LOGIN:?Set the approved remote Tailscale login in shared/.env}
+    volumes:
+      - ./Caddyfile:/etc/caddy/team.caddy:ro
+      - ../caddy/Caddyfile:/etc/caddy/previews.caddy:ro
+      - ../data/previews:/srv/previews:ro
+    ports:
+      - "127.0.0.1:3000:3000"
+      - "127.0.0.1:3101:3101"
+      - "127.0.0.1:3102:3102"
+      - "127.0.0.1:8000:8000"
+      - "127.0.0.1:8080:8080"
+      - "127.0.0.1:8090:8090"
+networks:
+  default:
+    external: true
+    name: leads_manual_internal
+  local_ports:
+    driver: bridge

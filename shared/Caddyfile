@@ -1,0 +1,75 @@
+(team_dashboard) {
+ # Only the same-origin dashboard may record an operator's send.
+ @sent {
+  method POST
+  path_regexp ^/api/(manual-outreach|messages)/[0-9a-fA-F-]{36}/mark-sent$
+  header Sec-Fetch-Site same-origin
+  header Content-Type application/json*
+ }
+ handle @sent {
+  reverse_proxy api:8000 {
+   header_up X-Manual-Operator {args[0]}
+  }
+ }
+ @write not method GET HEAD
+ handle @write {
+  respond "Manual recording only" 405
+ }
+ @nonasset {
+  path /api/files/*
+  not path /api/files/logos/* /api/files/previews/* /api/files/audits/* /api/files/outbox/* /api/files/evidence/*
+ }
+ handle @nonasset {
+  respond 404
+ }
+ handle /api/* {
+  reverse_proxy api:8000 {
+   header_up -X-Manual-Operator
+  }
+ }
+ handle {
+  header Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; font-src 'self' data:; frame-src 'none'; form-action 'none'; object-src 'none'; base-uri 'self'"
+  reverse_proxy dashboard:3000
+ }
+}
+
+# Sara uses this loopback listener. Only the other two private listeners go through Serve.
+:3000 {
+ @local host localhost 127.0.0.1
+ handle @local {
+  @preview path_regexp localpreview ^/open-preview/([a-f0-9]{32}/.*)$
+  redir @preview http://localhost:8090/p/{re.localpreview.1} 302
+  import team_dashboard Sara
+ }
+ handle {
+  respond 403
+ }
+}
+
+:3101 {
+ @member header Tailscale-User-Login {$TEAM_REMOTE_LOGIN:disabled.invalid}
+ handle @member {
+  @preview path_regexp remotepreview ^/open-preview/([a-f0-9]{32}/.*)$
+  redir @preview https://{host}:8443/p/{re.remotepreview.1} 302
+  import team_dashboard {http.request.header.Tailscale-User-Login}
+ }
+ handle {
+  respond "Private team access" 403
+ }
+}
+
+:3102 {
+ @member header Tailscale-User-Login {$TEAM_REMOTE_LOGIN:disabled.invalid}
+ handle @member {
+  reverse_proxy 127.0.0.1:8090
+ }
+ handle {
+  respond "Private team access" 403
+ }
+}
+
+:8000 {
+ @write not method GET HEAD
+ respond @write 405
+ reverse_proxy api:8000
+}

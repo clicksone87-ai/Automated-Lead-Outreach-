@@ -6,6 +6,8 @@ import { toast } from "sonner";
 import { PageHeader } from "@/components/common/page-header";
 import { CardsSkeleton, EmptyState, ErrorState } from "@/components/common/states";
 import { ManualSteps } from "@/components/outreach/manual-steps";
+import { DraftFiles } from "@/components/outreach/draft-files";
+import { MANUAL_TEAM } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import {
   type ManualOutreachItem,
@@ -105,6 +107,12 @@ function DraftCard({ item }: { item: ManualOutreachItem }) {
           </section>
         ))}
       </div>
+      {MANUAL_TEAM ? (
+        <>
+          <DraftFiles leadId={item.lead_id} files={item.attachments} note="Download the files you need for this message." />
+          <Button size="sm" disabled={pending} onClick={() => sent.mutate(item.id)}>Mark as sent</Button>
+        </>
+      ) : (<>
       <ManualSteps
         item={item}
         pending={pending}
@@ -119,6 +127,7 @@ function DraftCard({ item }: { item: ManualOutreachItem }) {
           <SkipForward className="size-3.5" /> Skip
         </Button>
       </footer>
+      </>)}
     </article>
   );
 }
@@ -143,7 +152,7 @@ export default function ManualOutreachPage() {
     <>
       <PageHeader
         title="Manual outreach"
-        description="Reach leads by hand with messages that are already written: check or find the contact, send the message, then mark it as sent. Leads with no contact you can find go to the trash."
+        description={MANUAL_TEAM ? "Send the message yourself, then mark it as sent to update the shared list." : "Reach leads by hand with messages that are already written: check or find the contact, send the message, then mark it as sent. Leads with no contact you can find go to the trash."}
         actions={data ? <p className="tabular text-sm text-muted-foreground">{data.length} waiting</p> : null}
       />
       {isError ? (

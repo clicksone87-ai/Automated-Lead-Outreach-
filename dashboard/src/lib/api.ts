@@ -1,7 +1,8 @@
 import createClient from "openapi-fetch";
 import type { components, paths } from "./api-types";
 
-export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
+export const MANUAL_TEAM = process.env.NEXT_PUBLIC_MANUAL_TEAM === "true";
+export const API_URL = MANUAL_TEAM ? "" : (process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000");
 
 export const api = createClient<paths>({ baseUrl: API_URL });
 

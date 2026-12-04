@@ -31,6 +31,11 @@ export function LiveEvents({ children }: { children: React.ReactNode }) {
       qc.invalidateQueries({ queryKey: qk.activity });
       qc.invalidateQueries({ queryKey: ["leads"] });
       if (keys.has("sources")) qc.invalidateQueries({ queryKey: qk.sources });
+      if (keys.has("manual_sent")) qc.invalidateQueries({ queryKey: ["manual-outreach"] });
+      if (keys.has("email_sent")) qc.invalidateQueries({ queryKey: ["gmail-outbox"] });
+      if (keys.has("manual_sent") || keys.has("email_sent")) {
+        qc.invalidateQueries({ queryKey: ["completed"] });
+      }
       keys.forEach((k) => k.startsWith("lead:") && qc.invalidateQueries({ queryKey: qk.lead(k.slice(5)) }));
     };
 
@@ -41,6 +46,7 @@ export function LiveEvents({ children }: { children: React.ReactNode }) {
         const event = JSON.parse((ev as MessageEvent<string>).data) as Activity;
         setState({ connected: true, last: event });
         if (event.lead_id) pending.current.add(`lead:${event.lead_id}`);
+        if (event.kind === "manual_sent" || event.kind === "email_sent") pending.current.add(event.kind);
         if (event.kind.startsWith("source")) pending.current.add("sources");
         if (!timer.current) timer.current = setTimeout(flush, 600);
       });

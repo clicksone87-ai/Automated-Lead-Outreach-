@@ -4,7 +4,7 @@ import { ExternalLink, FileText, LayoutGrid, Monitor, Smartphone } from "lucide-
 import { useState } from "react";
 import { StatusPill } from "@/components/common/status-pill";
 import { Button } from "@/components/ui/button";
-import { fileUrl } from "@/lib/api";
+import { fileUrl, MANUAL_TEAM } from "@/lib/api";
 import { titleCase } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
@@ -167,7 +167,11 @@ export function PreviewCard({ preview }: { preview: PreviewItem }) {
   const tests = (preview.test_results ?? {}) as Record<string, unknown>;
   const lighthouse = (preview.lighthouse ?? tests.lighthouse ?? {}) as Record<string, number>;
   const img = view === "designs" ? null : fileUrl((shots[view] as string | null) ?? null);
-  const base = typeof preview.preview_url === "string" ? preview.preview_url.replace(/\/?$/, "/") : "";
+  let base = typeof preview.preview_url === "string" ? preview.preview_url.replace(/\/?$/, "/") : "";
+  if (MANUAL_TEAM) {
+    const id = /^http:\/\/([a-f0-9]{32})\.preview\.localhost(?::\d+)?\/$/.exec(base)?.[1];
+    base = id ? `/open-preview/${id}/` : "";
+  }
   const pdf = fileUrl(preview.pdf_path as string | null);
   const variant = String(preview.variant ?? ((preview.content ?? {}) as Record<string, unknown>).variant ?? "");
   return (
@@ -236,8 +240,8 @@ export function PreviewCard({ preview }: { preview: PreviewItem }) {
               <FileText className="size-3.5" /> PDF
             </a>
           )}
-          {typeof preview.preview_url === "string" && preview.preview_url && (
-            <a href={preview.preview_url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 font-medium text-primary hover:underline">
+          {base && (
+            <a href={base} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 font-medium text-primary hover:underline">
               Open preview <ExternalLink className="size-3.5" />
             </a>
           )}
