@@ -138,6 +138,7 @@ def build_adapters(s: Settings) -> Adapters:
             logo_model=s.gemini_logo_model,
             fallback_models=s.gemini_fallbacks,
             rpm=s.gemini_rpm,
+            extra_keys=s.gemini_extra_keys,
         )
         if ready("gemini")
         else None

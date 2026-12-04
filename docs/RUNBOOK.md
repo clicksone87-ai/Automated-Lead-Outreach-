@@ -179,8 +179,15 @@ space) for the trade: from Pexels and Pixabay when `PEXELS_API_KEY` / `PIXABAY_A
 set, otherwise Openverse's curated Rawpixel and StockSnap photos (no key), and a generated scene
 from Pollinations (no key) for a place nothing fits. Black and white, sepia and clip art are
 filtered out, one vision request picks the photo that fits each place, and the photos are saved
-inside the preview. Use one key per service and stay within its free limits: rotating several
-accounts' keys to get around a provider's limits breaks its terms.
+inside the preview.
+
+**Several Gemini keys (`GEMINI_API_KEYS`).** Extra keys, comma separated, after the main
+`GEMINI_API_KEY`. When Google answers that a key has used up a model for the day, the same
+request goes out with the next key; a model is skipped only when every key has used it up. A key
+Google rejects (invalid, expired, or "free tier not available for this project") is skipped from
+then on. Used-up keys reset at Pacific midnight; the daily cap is `GEMINI_DAILY_REQUEST_CAP` per
+key. This was the owner's decision, at the owner's risk: Google's terms forbid using several keys
+to get around its free limits, and it may suspend the accounts behind them.
 
 **Free designs.** `DESIGN_PROVIDER_ORDER` ends with `gemini,openrouter` (OpenRouter's free
 models, `OPENROUTER_API_KEY`, design when Gemini cannot); `gemini`, the free design model: it designs

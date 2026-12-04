@@ -178,6 +178,81 @@ async def test_an_empty_answer_moves_on_to_the_next_model(free_quota: None) -> N
     assert html.startswith("<!doctype html>") and asked == ["flash", "lite"]
 
 
+def _daily_429() -> httpx.Response:
+    return httpx.Response(429, json={"error": {"status": "RESOURCE_EXHAUSTED", "details": [
+        {"violations": [{"quotaId": "GenerateRequestsPerDayPerProjectPerModel-FreeTier",
+                         "quotaValue": "20"}]}]}})  # fmt: skip
+
+
+def _ok(text: str = "<!doctype html><html></html>") -> httpx.Response:
+    return httpx.Response(200, json={"candidates": [{"finishReason": "STOP",
+                                                     "content": {"parts": [{"text": text}]}}]})  # fmt: skip
+
+
+async def test_a_used_up_key_hands_the_same_request_to_the_next_key(
+    free_quota: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[tuple[str, str]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        key = request.headers["x-goog-api-key"]
+        model = str(request.url).split("/models/")[1].split(":")[0]
+        calls.append((key, model))
+        if key == "bad":
+            return httpx.Response(400, json={"error": {"status": "INVALID_ARGUMENT",
+                "message": "API key not valid. Please pass a valid API key.",
+                "details": [{"reason": "API_KEY_INVALID"}]}})  # fmt: skip
+        if key == "no-free-tier":  # the live answer for a project without a free tier
+            return httpx.Response(403, json={"error": {"status": "PERMISSION_DENIED",
+                "message": "The Gemini API free tier is not available for this project."}})  # fmt: skip
+        return _daily_429() if key == "k1" else _ok()
+
+    llm = GeminiLLM("k1", text_model="lite", vision_model="lite", logo_model="flash",
+                    fallback_models=[], rpm=1000, extra_keys=["bad", "no-free-tier", "k2", "k1"],
+                    client=httpx.AsyncClient(transport=httpx.MockTransport(handler)))  # fmt: skip
+    req = LLMRequest(agent="website_builder", task="Design it", kind="page")
+    assert (await llm.write(None, req)).startswith("<!doctype")  # type: ignore[arg-type]
+    assert calls == [("k1", "flash"), ("bad", "flash"), ("no-free-tier", "flash"), ("k2", "flash")]
+    calls.clear()
+    await llm.write(None, req)  # type: ignore[arg-type]
+    assert calls == [("k2", "flash")]  # the used-up and the invalid key are skipped today
+
+
+async def test_when_every_key_is_used_up_the_next_model_answers(
+    free_quota: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def remember(*a: Any, **k: Any) -> None:
+        return None
+
+    monkeypatch.setattr(gemini_mod.quota, "save_balance", remember)
+    calls: list[tuple[str, str]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        model = str(request.url).split("/models/")[1].split(":")[0]
+        calls.append((request.headers["x-goog-api-key"], model))
+        return _daily_429() if model == "flash" else _ok()
+
+    llm = GeminiLLM("k1", text_model="lite", vision_model="lite", logo_model="flash",
+                    fallback_models=[], rpm=1000, extra_keys=["k2"],
+                    client=httpx.AsyncClient(transport=httpx.MockTransport(handler)))  # fmt: skip
+    await llm.write(None, LLMRequest(agent="website_builder", task="Design it", kind="page"))  # type: ignore[arg-type]
+    assert calls == [("k1", "flash"), ("k2", "flash"), ("k1", "lite")]
+
+
+def test_the_daily_cap_grows_with_the_number_of_keys() -> None:
+    from app.config import Settings  # noqa: PLC0415
+    from app.orchestrator.quota import quotas  # noqa: PLC0415
+
+    s = Settings(
+        gemini_api_key="main",
+        gemini_api_keys="a, b,main,",
+        gemini_daily_request_cap=100,
+        _env_file=None,
+    )  # type: ignore[call-arg]
+    assert s.gemini_extra_keys == ["a", "b", "main"] and s.gemini_key_count == 3
+    assert quotas(s)["gemini"].cap == 300
+
+
 async def test_gemini_quota_used_up_hands_over_to_the_next_designer(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

@@ -79,7 +79,11 @@ class Settings(BaseSettings):
         "gemini-3.5-flash,gemini-3.8-flash,gemini-3.7-flash,gemini-3.6-flash,gemini-3-flash-preview"
     )
     gemini_rpm: int = Field(default=10, ge=1)
-    gemini_daily_request_cap: int = Field(default=500, ge=0)
+    gemini_daily_request_cap: int = Field(default=500, ge=0)  # per key
+    # Extra keys (comma separated), used in turn when a key's daily limit for a model runs out.
+    # The owner's decision (2026-12-04), at the owner's risk: Google's terms forbid using several
+    # keys to get around its free limits, and it may suspend the accounts behind them.
+    gemini_api_keys: SecretStr | None = None
 
     # Serper (Google results via API: web + local) and Exa (fallback search)
     serper_api_key: SecretStr | None = None
@@ -348,6 +352,16 @@ class Settings(BaseSettings):
     @property
     def gemini_fallbacks(self) -> list[str]:
         return [m.strip() for m in self.gemini_fallback_models.split(",") if m.strip()]
+
+    @property
+    def gemini_extra_keys(self) -> list[str]:
+        raw = self.gemini_api_keys.get_secret_value() if self.gemini_api_keys else ""
+        return [k.strip() for k in raw.split(",") if k.strip()]
+
+    @property
+    def gemini_key_count(self) -> int:
+        main = self.gemini_api_key.get_secret_value().strip() if self.gemini_api_key else ""
+        return max(1, len({*self.gemini_extra_keys, *([main] if main else [])}))
 
     @property
     def public_links_enabled(self) -> bool:

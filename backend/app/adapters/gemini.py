@@ -15,7 +15,9 @@ import logging
 import re
 import time
 from dataclasses import replace
+from datetime import date, datetime
 from typing import Any, ClassVar, TypeVar
+from zoneinfo import ZoneInfo
 
 import httpx
 from pydantic import BaseModel, ValidationError
@@ -96,6 +98,23 @@ class GeminiModelExhaustedError(GeminiUnavailableError):
     """One model's own daily limit is used up; the next model may still answer."""
 
 
+PACIFIC = ZoneInfo("America/Los_Angeles")  # Google's free daily limits reset at its midnight
+
+
+def _bad_key(err: dict[str, Any]) -> bool:
+    """Google rejected the key itself (invalid, expired or the API disabled for it)."""
+    text = f"{err.get('status', '')} {err.get('message', '')}".lower()
+    reasons = {str(d.get("reason", "")) for d in err.get("details", []) or []}
+    # A model the account may not use is also PERMISSION_DENIED: that is not the key's fault.
+    return (
+        bool(reasons & {"API_KEY_INVALID", "API_KEY_SERVICE_BLOCKED", "SERVICE_DISABLED"})
+        or ("api key" in text and ("invalid" in text or "expired" in text or "not valid" in text))
+        # seen live: a key whose whole project has no free tier ("... not available for this
+        # project"); the other keys still work
+        or "not available for this project" in text
+    )
+
+
 def _is_daily_quota(err: dict[str, Any]) -> bool:
     for d in err.get("details", []) or []:
         for v in d.get("violations", []) or []:
@@ -136,8 +155,13 @@ class GeminiLLM:
         rpm: int = 10,
         client: httpx.AsyncClient | None = None,
         sleep: Any = asyncio.sleep,
+        extra_keys: list[str] | None = None,
     ) -> None:
-        self._key = api_key
+        # The main key first, then the owner's extra keys (GEMINI_API_KEYS): when Google says a
+        # key's daily limit for a model is used up, the same request goes out with the next key.
+        self._keys = list(dict.fromkeys(k for k in [api_key, *(extra_keys or [])] if k))
+        self._spent: dict[tuple[int, str], date] = {}  # (key, model) -> Pacific day used up
+        self._bad: set[int] = set()  # keys Google rejected (invalid or disabled)
         self._models = {
             "text": text_model,
             "vision": vision_model or text_model,
@@ -204,13 +228,41 @@ class GeminiLLM:
 
     # ── transport ────────────────────────────────────────────────────────
 
+    def _key_for(self, model: str) -> int | None:
+        """The first key that still has `model` today (Google's day ends at Pacific midnight)."""
+        today = datetime.now(PACIFIC).date()
+        return next(
+            (i for i in range(len(self._keys))
+             if i not in self._bad and self._spent.get((i, model)) != today),
+            None,
+        )  # fmt: skip
+
+    async def _used_up(self, idx: int, model: str, err: dict[str, Any]) -> None:
+        """Key `idx` has used `model` up today: the next key takes over, or, when none is left,
+        the model is recorded as used up (shared with the other workers) and skipped."""
+        self._spent[(idx, model)] = datetime.now(PACIFIC).date()
+        if self._key_for(model) is not None:
+            logger.info("gemini key %d of %d used up %s today; next key", idx + 1,
+                        len(self._keys), model)  # fmt: skip
+            return
+        limit = _daily_limit(err)
+        await quota.save_balance(
+            f"gemini:{model}", remaining=0, limit=limit, unit="requests", period="day_pacific",
+            note="learned from Google's 429", raw={"error": err},
+        )  # fmt: skip
+        raise GeminiModelExhaustedError(f"{model}: daily limit {limit or '?'} reached")
+
     async def _post(
         self, session: AsyncSession, model: str, body: dict[str, Any], request: LLMRequest
     ) -> dict[str, Any]:
         """One logical call to `model`, retrying 429s (server RetryInfo) and brief 503s
         within the free tier. Raises on failure."""
         overloaded = 0
-        for attempt in range(5):
+        attempt = 0
+        while attempt < 5:
+            idx = self._key_for(model)
+            if idx is None:
+                raise GeminiModelExhaustedError(f"{model}: every key's daily limit is used up")
             counted = await quota.consume(
                 session,
                 "gemini",
@@ -227,7 +279,7 @@ class GeminiLLM:
                 resp = await asyncio.wait_for(
                     self._client.post(
                         f"{BASE}/models/{model}:generateContent",
-                        headers={"x-goog-api-key": self._key},
+                        headers={"x-goog-api-key": self._keys[idx]},
                         json=body,
                         # the whole answer arrives at once: no read may time out before it
                         timeout=httpx.Timeout(deadline, connect=15),
@@ -245,22 +297,23 @@ class GeminiLLM:
                 err = resp.json().get("error", {})
             except ValueError:
                 err = {"message": resp.text[:300]}
-            if resp.status_code in (429, 500, 502, 503, 504):
+            if resp.status_code in (400, 401, 403, 429, 500, 502, 503, 504):
                 await quota.refund(counted)  # refused: Google did not count it either
+            if resp.status_code in (400, 401, 403) and _bad_key(err):
+                self._bad.add(idx)  # this key is invalid or disabled: never used again
+                logger.warning("gemini key %d of %d rejected: %s", idx + 1, len(self._keys),
+                               str(err.get("message", ""))[:120])  # fmt: skip
+                continue
             if resp.status_code == 429:
                 if _is_daily_quota(err):
-                    limit = _daily_limit(err)
-                    await quota.save_balance(
-                        f"gemini:{model}", remaining=0, limit=limit, unit="requests",
-                        period="day_pacific", note="learned from Google's 429",
-                        raw={"error": err},
-                    )  # fmt: skip
-                    raise GeminiModelExhaustedError(f"{model}: daily limit {limit or '?'} reached")
+                    await self._used_up(idx, model, err)  # raises when no key is left
+                    continue
                 wait = min(_retry_delay(err) or 2.0 * (2**attempt), MAX_RETRY_WAIT_S)
                 logger.info(
                     "gemini 429 on %s, waiting %.0fs (attempt %d)", model, wait, attempt + 1
                 )
                 await self._sleep(wait)
+                attempt += 1
                 continue
             if resp.status_code == 400 and "responseJsonSchema" in body.get("generationConfig", {}):
                 raise _SchemaRejectedError(str(err.get("message", ""))[:300])
@@ -268,6 +321,7 @@ class GeminiLLM:
                 overloaded += 1
                 if overloaded <= 2:  # "high demand" spikes are usually short
                     await self._sleep(2.0 if overloaded == 1 else 6.0)
+                    attempt += 1
                     continue
                 raise GeminiUnavailableError(f"{model}: {resp.status_code} {err.get('status')}")
             raise LLMOutputError(

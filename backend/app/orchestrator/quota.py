@@ -77,7 +77,14 @@ class Quota:
 
 def quotas(s: Settings) -> dict[str, Quota]:
     q = [
-        Quota("gemini", "gemini", "day", "units", s.gemini_daily_request_cap, "requests/day"),
+        Quota(
+            "gemini",
+            "gemini",
+            "day",
+            "units",
+            s.gemini_daily_request_cap * s.gemini_key_count,
+            "requests/day",
+        ),
         Quota("serper", "serper", "lifetime", "units", s.serper_free_credits, "credits"),
         Quota("serper", "serper:daily", "day", "units", s.serper_daily_cap, "credits/day"),
         Quota("exa", "exa", "lifetime", "credit_usd", s.exa_free_credit_usd, "USD credit"),
@@ -123,7 +130,7 @@ def quotas(s: Settings) -> dict[str, Quota]:
             f"gemini:{lane}",
             "day",
             "units",
-            max(1.0, float(int(s.gemini_daily_request_cap * share))),
+            max(1.0, float(int(s.gemini_daily_request_cap * s.gemini_key_count * share))),
             "requests/day",
             by_scope=True,
         )
