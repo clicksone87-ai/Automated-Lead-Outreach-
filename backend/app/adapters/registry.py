@@ -146,7 +146,12 @@ def build_adapters(s: Settings) -> Adapters:
     llm: Any = gemini or fallback("gemini", MockLLM(), _DisabledLLM(("GEMINI_API_KEY",)))
 
     if s.llm_fallback_provider == "groq" and ready("groq") and not getattr(llm, "is_mock", False):
-        llm = FallbackLLM(llm, GroqLLM(_key(s.groq_api_key), s.groq_model))
+        fallbacks: list[Any] = [GroqLLM(_key(s.groq_api_key), s.groq_model)]
+        if ready("openrouter"):
+            fallbacks.append(
+                OpenRouterDesigner(_key(s.openrouter_api_key), s.openrouter_design_model)
+            )
+        llm = FallbackLLM(llm, *fallbacks)
 
     # Search router: SEARCH_PROVIDER_ORDER, each provider within its own cap
     serper = (

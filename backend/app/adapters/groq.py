@@ -145,14 +145,18 @@ class GroqLLM:
 
 
 class FallbackLLM:
-    """Primary LLM (Gemini) with Groq taking over text requests when the primary's daily cap is
-    used up or it is unavailable. Logo and vision requests never leave the primary."""
+    """Use configured free text providers in order when Gemini is exhausted or unavailable.
+
+    Logo and vision requests never leave the primary.
+    """
 
     is_mock: ClassVar[bool] = False
 
-    def __init__(self, primary: Any, fallback: GroqLLM) -> None:
-        self.primary, self.fallback = primary, fallback
-        self.name = f"{primary.name}+{fallback.name}"
+    def __init__(self, primary: Any, *fallbacks: Any) -> None:
+        self.primary = primary
+        self.fallbacks = fallbacks
+        self.fallback = fallbacks[0] if fallbacks else None
+        self.name = "+".join([primary.name, *(x.name for x in fallbacks)])
 
     async def structured(self, session: AsyncSession, request: LLMRequest, schema: type[T]) -> T:
         try:
@@ -161,6 +165,15 @@ class FallbackLLM:
         except (FreeQuotaExceededError, TransientAgentError) as exc:
             if request.kind != "text" or request.images:
                 raise
-            logger.info("LLM fallback to %s for %s: %s", self.fallback.name, request.agent, exc)
             await quota.record_provider_error(self.primary.name, f"{type(exc).__name__}: {exc}")
-            return await self.fallback.structured(session, request, schema)
+            last: Exception = exc
+            for provider in self.fallbacks:
+                logger.info("LLM fallback to %s for %s: %s", provider.name, request.agent, last)
+                try:
+                    return await provider.structured(session, request, schema)
+                except (FreeQuotaExceededError, TransientAgentError, LLMOutputError) as fallback_exc:
+                    last = fallback_exc
+                    await quota.record_provider_error(
+                        provider.name, f"{type(fallback_exc).__name__}: {fallback_exc}"
+                    )
+            raise last
