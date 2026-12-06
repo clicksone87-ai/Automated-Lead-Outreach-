@@ -42,6 +42,9 @@ services:
       POSTGRES_DB: leads
     ports:
       - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+    networks:
+      - default
+      - manual_team
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -59,6 +62,9 @@ services:
     command: ["redis-server", "--appendonly", "yes", "--maxmemory", "96mb"]
     ports:
       - "127.0.0.1:6379:6379"
+    networks:
+      - default
+      - manual_team
     volumes:
       - redisdata:/data
     healthcheck:
@@ -78,6 +84,9 @@ services:
              uvicorn app.main:app --host 0.0.0.0 --port 8000 --proxy-headers"
     ports:
       - "127.0.0.1:8000:8000"
+    networks:
+      - default
+      - manual_team
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://localhost:8000/api/health"]
       interval: 10s
@@ -189,3 +198,8 @@ volumes:
   pgdata:
   redisdata:
   sitebuilder:
+
+networks:
+  manual_team:
+    external: true
+    name: leads_manual_internal

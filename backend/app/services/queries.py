@@ -160,6 +160,7 @@ async def budget_out(session: AsyncSession) -> BudgetOut:
         spent_month=round(snap.spent_month, 4),
         daily_cap=snap.daily_cap,
         monthly_cap=snap.monthly_cap,
+        enforced=snap.enforced,
         paused=snap.paused,
     )
 

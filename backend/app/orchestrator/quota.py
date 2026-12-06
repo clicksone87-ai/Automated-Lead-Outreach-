@@ -107,6 +107,8 @@ def quotas(s: Settings) -> dict[str, Quota]:
             "zerobounce", "zerobounce", "month", "units", s.zerobounce_monthly_cap, "checks/month"
         ),
         Quota("gmail", "gmail", "day", "units", s.gmail_daily_send_cap, "emails/day"),
+        Quota("gmail_draft", "gmail_draft", "day", "units", s.gmail_daily_draft_cap,
+              "drafts/day"),
     ]
     q += [
         Quota(p, p, "day", "units", s.social_provider_daily_cap, "credits/day")

@@ -189,8 +189,10 @@ async def deliver(
         await session.flush()
     email = outgoing(settings, adapters, lead=lead, to=to, subject=subject, html=html, text=text,
                      attachments=attachments, idempotency_key=key, in_reply_to=in_reply_to)  # fmt: skip
-    if adapters.email.name in GMAIL_ADAPTERS:  # Gmail's own daily sending limit
-        await quota.consume(session, "gmail", agent="outreach", lead_id=lead.id,
+    if adapters.email.name in GMAIL_ADAPTERS:
+        # Draft creation has its own app cap; keep the actual send cap separate.
+        scope = "gmail_draft" if getattr(adapters.email, "delivery", "") == "draft" else "gmail"
+        await quota.consume(session, scope, agent="outreach", lead_id=lead.id,
                             description=f"{adapters.email.name}: {subject}"[:200])  # fmt: skip
     provider_id = await adapters.email.send(email)
     msg.provider_id = provider_id
@@ -342,7 +344,7 @@ async def upgrade_compose_links(
         except LocalLinkError as exc:
             logger.warning("compose link %s kept: %s", msg.id, exc)
             continue
-        await quota.consume(session, "gmail", agent="outreach", lead_id=lead.id,
+        await quota.consume(session, "gmail_draft", agent="outreach", lead_id=lead.id,
                             description=f"draft from compose link: {email.subject}"[:200])  # fmt: skip
         provider_id = await adapters.email.send(email)
         msg.provider_id, msg.message_id_header = provider_id, provider_id

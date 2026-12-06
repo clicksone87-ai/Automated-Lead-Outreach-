@@ -11,6 +11,13 @@
    header_up X-Manual-Operator {args[0]}
   }
  }
+ @proposal_write {
+  method POST PATCH
+  path_regexp proposal_write ^/api/proposals/[0-9a-fA-F-]{36}(/(approve|reject))?$
+ }
+ handle @proposal_write {
+  reverse_proxy leads-api-1:8000
+ }
  @write not method GET HEAD
  handle @write {
   respond "Manual recording only" 405

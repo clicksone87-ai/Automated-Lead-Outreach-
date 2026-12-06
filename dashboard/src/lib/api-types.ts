@@ -1291,6 +1291,7 @@ export interface components {
             daily_cap: number;
             /** Monthly Cap */
             monthly_cap: number;
+            enforced: boolean;
             /** Paused */
             paused: boolean;
         };

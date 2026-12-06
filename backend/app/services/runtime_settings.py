@@ -65,6 +65,9 @@ class RuntimeSettings(BaseModel):
     warmup_schedule: list[int] = Field(default_factory=lambda: [5, 10, 20, 35, 50])
     daily_budget_usd: float = Field(default=4.0, ge=0)
     monthly_budget_usd: float = Field(default=120.0, ge=0)
+    # Record estimated spend without stopping work at application budget caps.
+    # Free-tier provider quotas are enforced independently in orchestrator.quota.
+    budget_enforcement: bool = True
     # keys: "agent:<name>" or "provider:<name>"
     budget_caps: dict[str, BudgetCap] = Field(default_factory=dict)
     enabled_languages: list[str] = Field(default_factory=lambda: list(SUPPORTED_LANGUAGES))

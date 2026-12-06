@@ -36,10 +36,13 @@ class BudgetSnapshot:
     spent_month: float
     daily_cap: float
     monthly_cap: float
+    enforced: bool
 
     @property
     def paused(self) -> bool:
-        return self.spent_today >= self.daily_cap or self.spent_month >= self.monthly_cap
+        return self.enforced and (
+            self.spent_today >= self.daily_cap or self.spent_month >= self.monthly_cap
+        )
 
 
 def _period_starts(now: datetime) -> tuple[datetime, datetime]:
@@ -71,6 +74,7 @@ async def snapshot(session: AsyncSession, now: datetime | None = None) -> Budget
         spent_month=await _sum(session, month),
         daily_cap=rs.daily_budget_usd,
         monthly_cap=rs.monthly_budget_usd,
+        enforced=rs.budget_enforcement,
     )
 
 
@@ -92,25 +96,27 @@ async def charge(
     await session.execute(text("SELECT pg_advisory_xact_lock(:k)"), {"k": _LOCK_KEY})
     rs = await runtime_settings.load(session)
 
-    checks: list[tuple[str, float, float | None]] = [
-        ("global:daily", await _sum(session, day), rs.daily_budget_usd),
-        ("global:monthly", await _sum(session, month), rs.monthly_budget_usd),
-    ]
-    for scope_key, kwargs in (
-        (f"agent:{agent}", {"agent": agent}),
-        (f"provider:{provider}", {"provider": provider}),
-    ):
-        scoped = rs.budget_caps.get(scope_key)
-        if scoped is None:
-            continue
-        if scoped.daily_usd is not None:
-            checks.append(
-                (f"{scope_key}:daily", await _sum(session, day, **kwargs), scoped.daily_usd)
-            )
-        if scoped.monthly_usd is not None:
-            checks.append(
-                (f"{scope_key}:monthly", await _sum(session, month, **kwargs), scoped.monthly_usd)
-            )
+    checks: list[tuple[str, float, float | None]] = []
+    if rs.budget_enforcement:
+        checks = [
+            ("global:daily", await _sum(session, day), rs.daily_budget_usd),
+            ("global:monthly", await _sum(session, month), rs.monthly_budget_usd),
+        ]
+        for scope_key, kwargs in (
+            (f"agent:{agent}", {"agent": agent}),
+            (f"provider:{provider}", {"provider": provider}),
+        ):
+            scoped = rs.budget_caps.get(scope_key)
+            if scoped is None:
+                continue
+            if scoped.daily_usd is not None:
+                checks.append(
+                    (f"{scope_key}:daily", await _sum(session, day, **kwargs), scoped.daily_usd)
+                )
+            if scoped.monthly_usd is not None:
+                checks.append(
+                    (f"{scope_key}:monthly", await _sum(session, month, **kwargs), scoped.monthly_usd)
+                )
 
     for scope, spent, cap in checks:
         if cap is not None and spent + amount_usd > cap + 1e-9:

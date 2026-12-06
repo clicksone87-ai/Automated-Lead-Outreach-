@@ -69,9 +69,9 @@ export default function OverviewPage() {
                 index={3}
                 label="Spend today"
                 value={usd(o.budget.spent_today)}
-                hint={o.budget.daily_cap === 0 ? "Paid calls are switched off" : o.budget.paused ? "Cap reached — paid agents paused" : `of ${usd(o.budget.daily_cap)} daily cap`}
+                hint={!o.budget.enforced ? "Budget caps off · provider quotas still apply" : o.budget.daily_cap === 0 ? "Paid calls are switched off" : o.budget.paused ? "Cap reached — paid agents paused" : `of ${usd(o.budget.daily_cap)} daily cap`}
                 icon={Wallet}
-                footer={<Meter value={o.budget.spent_today} max={o.budget.daily_cap} label="Daily budget used" />}
+                footer={o.budget.enforced ? <Meter value={o.budget.spent_today} max={o.budget.daily_cap} label="Daily budget used" /> : undefined}
               />
             </div>
           )}
@@ -126,12 +126,12 @@ export default function OverviewPage() {
           <div className="grid gap-6 lg:grid-cols-2">
             <Panel>
               <PanelHeader
-                title="Spend vs caps"
-                description="API costs across all providers, last 30 days."
+                title={o?.budget.enforced ? "Spend vs caps" : "Spend tracking"}
+                description={o?.budget.enforced ? "API costs across all providers, last 30 days." : "Spend is recorded; application budget caps are off. Provider quotas still apply."}
                 action={
                   o && (
                     <span className="tabular text-xs text-muted-foreground">
-                      {usd(o.budget.spent_month)} / {usd(o.budget.monthly_cap, 0)} this month
+                      {o.budget.enforced ? `${usd(o.budget.spent_month)} / ${usd(o.budget.monthly_cap, 0)} this month` : "Application caps off"}
                     </span>
                   )
                 }
@@ -142,17 +142,17 @@ export default function OverviewPage() {
                   <div className="grid grid-cols-2 gap-4">
                     <div className="space-y-1.5">
                       <div className="flex justify-between text-xs">
-                        <span className="text-muted-foreground">Daily</span>
-                        <span className="tabular font-medium">{usd(o.budget.spent_today)} / {usd(o.budget.daily_cap)}</span>
+                        <span className="text-muted-foreground">Today</span>
+                        <span className="tabular font-medium">{o.budget.enforced ? `${usd(o.budget.spent_today)} / ${usd(o.budget.daily_cap)}` : usd(o.budget.spent_today)}</span>
                       </div>
-                      <Meter value={o.budget.spent_today} max={o.budget.daily_cap} label="Daily cap" />
+                      {o.budget.enforced && <Meter value={o.budget.spent_today} max={o.budget.daily_cap} label="Daily cap" />}
                     </div>
                     <div className="space-y-1.5">
                       <div className="flex justify-between text-xs">
-                        <span className="text-muted-foreground">Monthly</span>
-                        <span className="tabular font-medium">{usd(o.budget.spent_month)} / {usd(o.budget.monthly_cap, 0)}</span>
+                        <span className="text-muted-foreground">This month</span>
+                        <span className="tabular font-medium">{o.budget.enforced ? `${usd(o.budget.spent_month)} / ${usd(o.budget.monthly_cap, 0)}` : usd(o.budget.spent_month)}</span>
                       </div>
-                      <Meter value={o.budget.spent_month} max={o.budget.monthly_cap} label="Monthly cap" />
+                      {o.budget.enforced && <Meter value={o.budget.spent_month} max={o.budget.monthly_cap} label="Monthly cap" />}
                     </div>
                   </div>
                 )}

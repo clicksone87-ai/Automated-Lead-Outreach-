@@ -224,6 +224,7 @@ class Settings(BaseSettings):
     gmail_smtp_port: int = 587
     gmail_smtp_ssl_port: int = 465  # fallback when STARTTLS on 587 fails
     gmail_daily_send_cap: int = Field(default=400, ge=0)
+    gmail_daily_draft_cap: int = Field(default=1000, ge=0)
     reply_to_email: str = ""
     zerobounce_monthly_cap: int = Field(default=90, ge=0)
 

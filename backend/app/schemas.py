@@ -234,6 +234,7 @@ class BudgetOut(BaseModel):
     spent_month: float
     daily_cap: float
     monthly_cap: float
+    enforced: bool
     paused: bool
 
 
