@@ -18,6 +18,13 @@
  handle @proposal_write {
   reverse_proxy leads-api-1:8000
  }
+ @lifecycle_write {
+  method POST DELETE
+  path_regexp lifecycle_write ^/api/(leads/[0-9a-fA-F-]{36}/trash|trash/[0-9a-fA-F-]{36}(/restore)?)$
+ }
+ handle @lifecycle_write {
+  reverse_proxy leads-api-1:8000
+ }
  @write not method GET HEAD
  handle @write {
   respond "Manual recording only" 405

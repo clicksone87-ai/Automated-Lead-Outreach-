@@ -97,6 +97,18 @@ export function useRestoreLead() {
   });
 }
 
+export function usePermanentlyDeleteTrashedLead() {
+  const refresh = useRefresh();
+  return useMutation({
+    mutationFn: (id: string) => call<void>(`/api/trash/${id}`, { method: "DELETE" }),
+    onSuccess: () => {
+      toast.success("Lead permanently deleted");
+      refresh();
+    },
+    onError: (e: Error) => toast.error("Could not permanently delete the lead", { description: e.message }),
+  });
+}
+
 export function useTrashLead() {
   const refresh = useRefresh();
   return useMutation({

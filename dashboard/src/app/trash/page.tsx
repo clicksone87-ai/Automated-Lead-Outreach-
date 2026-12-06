@@ -8,7 +8,7 @@ import { EmptyState, ErrorState, RowsSkeleton } from "@/components/common/states
 import { ServiceChips } from "@/components/leads/lead-bits";
 import { Button } from "@/components/ui/button";
 import { ago, countryName, dateTime, titleCase } from "@/lib/format";
-import { useRestoreLead, useTrash } from "@/lib/lifecycle";
+import { usePermanentlyDeleteTrashedLead, useRestoreLead, useTrash } from "@/lib/lifecycle";
 import { leadStatus } from "@/lib/status";
 
 function safeHref(url: string): string | null {
@@ -27,6 +27,7 @@ function daysLeft(purgeAt: string): number {
 export default function TrashPage() {
   const { data, isLoading, isError, error, refetch } = useTrash();
   const restore = useRestoreLead();
+  const permanentlyDelete = usePermanentlyDeleteTrashedLead();
 
   return (
     <>
@@ -81,6 +82,7 @@ export default function TrashPage() {
                       {left === 0 ? "Today" : `${left} ${left === 1 ? "day" : "days"}`}
                     </td>
                     <td className="px-4 py-3 text-right">
+                      <div className="flex justify-end gap-2">
                       <Button
                         variant="outline"
                         size="sm"
@@ -90,6 +92,20 @@ export default function TrashPage() {
                       >
                         <RotateCcw className="size-4" aria-hidden /> Restore
                       </Button>
+                      <Button
+                        variant="destructive"
+                        size="sm"
+                        onClick={() => {
+                          if (window.confirm("Permanently delete this trashed lead? This cannot be undone.")) {
+                            permanentlyDelete.mutate(row.id);
+                          }
+                        }}
+                        disabled={permanentlyDelete.isPending && permanentlyDelete.variables === row.id}
+                        aria-label={`Permanently delete ${row.business_name ?? row.title ?? "lead"}`}
+                      >
+                        <Trash2 className="size-4" aria-hidden /> Delete permanently
+                      </Button>
+                      </div>
                     </td>
                   </tr>
                 );

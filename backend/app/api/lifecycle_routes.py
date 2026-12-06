@@ -70,6 +70,17 @@ async def restore_lead(lead_id: uuid.UUID, body: RestoreIn, session: SessionDep)
     return {"id": str(lead.id), "status": lead.status}
 
 
+@router.delete("/trash/{lead_id}")
+async def permanently_delete_trashed_lead(lead_id: uuid.UUID, session: SessionDep) -> dict[str, Any]:
+    """Permanently remove one lead, but only after it has been moved to Trash."""
+    lead = await _lead(session, lead_id)
+    if lead.status != "trashed":
+        raise HTTPException(status.HTTP_409_CONFLICT, "lead must be in the trash first")
+    await session.delete(lead)
+    await session.commit()
+    return {"id": str(lead_id), "deleted": True}
+
+
 @router.get("/leads/{lead_id}/files.zip")
 async def lead_files_zip(
     lead_id: uuid.UUID, session: SessionDep, adapters: AdaptersDep
