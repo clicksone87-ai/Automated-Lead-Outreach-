@@ -189,9 +189,17 @@ class GmailEmail:
         if draft.to and draft.subject and imap.select(f'"{sent}"', readonly=True)[0] == "OK":
             day = draft.since.strftime("%d-%b-%Y")
             clean = draft.subject.replace('"', " ")[:120]
-            typ, data = imap.search(
-                None, "SINCE", day, "TO", f'"{draft.to}"', "SUBJECT", f'"{clean}"'
-            )
+            recipient = f'"{draft.to}"'
+            subject = f'"{clean}"'
+            if recipient.isascii() and subject.isascii():
+                typ, data = imap.search(None, "SINCE", day, "TO", recipient, "SUBJECT", subject)
+            elif recipient.isascii():
+                # Gmail requires a literal for a Unicode subject in an IMAP SEARCH.
+                imap.literal = clean.encode("utf-8")
+                typ, data = imap.search("UTF-8", "SINCE", day, "TO", recipient, "SUBJECT")
+            else:
+                imap.literal = f"to:{recipient} subject:{subject}".encode("utf-8")
+                typ, data = imap.search(None, "SINCE", day, "X-GM-RAW")
             if typ == "OK" and data and data[0]:
                 return "sent"
         return "draft" if _holds(imap, drafts, draft.message_id) else "gone"

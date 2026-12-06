@@ -151,6 +151,7 @@ class _Imap:
 
     def __init__(self, *a: Any) -> None:
         self.folder = ""
+        self.literal: bytes | None = None
 
     def login(self, *a: Any) -> None: ...
     def logout(self) -> None: ...
@@ -163,13 +164,18 @@ class _Imap:
         self.folder = folder
         return "OK", [b"1"]
 
-    def search(self, charset: Any, *criteria: str) -> tuple[str, list[bytes]]:
+    def search(self, charset: str | None, *criteria: str | bytes) -> tuple[str, list[bytes]]:
         sent = "Sent" in self.folder
         if criteria[0] == "HEADER":
             mid = criteria[2]
+            assert isinstance(mid, str)
             hit = (sent and "<a@x>" in mid) or (not sent and "<c@x>" in mid)
             return "OK", [b"5" if hit else b""]
-        return "OK", [b"7" if sent and '"b@shop.example"' in criteria else b""]
+        if charset is None:
+            assert all(isinstance(term, str) and term.isascii() for term in criteria)
+        hit = sent and charset == "UTF-8" and self.literal == "Éclairage".encode()
+        self.literal = None
+        return "OK", [b"7" if hit else b""]
 
 
 async def test_gmail_finds_which_drafts_were_already_sent() -> None:
@@ -177,7 +183,7 @@ async def test_gmail_finds_which_drafts_were_already_sent() -> None:
     since = datetime(2026, 11, 29, tzinfo=UTC)
     states = await gmail.sent_states([
         SentQuery("<a@x>", "a@shop.example", "Hello", since),  # same Message-ID in Sent
-        SentQuery("<b@x>", "b@shop.example", "Hello", since),  # sent, new Message-ID
+        SentQuery("<b@x>", "b@shop.example", "Éclairage", since),  # sent, new Message-ID
         SentQuery("<c@x>", "c@shop.example", "Hello", since),  # still in Drafts
         SentQuery("<d@x>", "d@shop.example", "Hello", since),  # deleted
     ])  # fmt: skip
