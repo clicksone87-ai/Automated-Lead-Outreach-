@@ -2,7 +2,7 @@
 from typing import Annotated, Literal
 from uuid import UUID
 
-from fastapi import FastAPI, Header, HTTPException
+from fastapi import FastAPI, Header, HTTPException, Query
 from sqlalchemy import select, text
 
 from app.api import discovery_routes, lifecycle_routes, not_useful_routes, ops_routes, outreach_routes, routes
@@ -10,7 +10,7 @@ from app.api.deps import AdaptersDep, SessionDep, SettingsDep
 from app.db.models import ManualOutreach, Message
 from app.orchestrator import quota
 from app.services import queries
-from app.services.manual_outreach import list_queue
+from app.services import manual_outreach
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 # Some ordinary dashboard GET handlers refresh queues or contact external services.
@@ -30,8 +30,16 @@ for router in (routes.public, routes.router, outreach_routes.router, ops_routes.
 
 
 @app.get("/api/manual-outreach")
-async def existing_queue(session: SessionDep, state: Literal["pending", "done", "skipped"] = "pending"):
-    return await list_queue(session, state)
+async def existing_queue(
+    session: SessionDep,
+    state: Literal["pending", "done", "skipped"] = "pending",
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=100, ge=1, le=250),
+    q: str | None = Query(default=None, max_length=120),
+):
+    return await manual_outreach.list_queue_page(
+        session, state, page=page, page_size=page_size, q=q
+    )
 
 
 @app.get("/api/gmail/outbox")
@@ -71,9 +79,14 @@ async def lock_record(session, model, record_id: UUID):
 @app.post("/api/manual-outreach/{item_id}/mark-sent")
 async def record_manual_send(item_id: UUID, operator: Operator, session: SessionDep):
     await lock_record(session, ManualOutreach, item_id)
-    return await outreach_routes.manual_outreach_mark_sent(
-        item_id, outreach_routes.ManualOutreachActionIn(done_by=operator), session
-    )
+    try:
+        result = await manual_outreach.mark_sent(session, item_id, operator, include_details=False)
+    except manual_outreach.ManualOutreachError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    if result is None:
+        raise HTTPException(404, "Manual outreach item not found")
+    await session.commit()
+    return result
 
 
 @app.post("/api/messages/{message_id}/mark-sent")

@@ -345,6 +345,53 @@ async def list_queue(session: AsyncSession, status: str = "pending") -> list[dic
     ]
 
 
+async def list_queue_page(
+    session: AsyncSession,
+    status: str = "pending",
+    *,
+    page: int = 1,
+    page_size: int = 100,
+    q: str | None = None,
+) -> dict[str, object]:
+    """Return one searchable slice so a large team queue stays quick to load and refresh."""
+    if status not in {"pending", "done", "skipped"}:
+        raise ValueError("invalid status")
+    filters = [ManualOutreach.status == status, working()]
+    term = (q or "").strip()
+    if term:
+        filters.append(Business.name.ilike(f"%{term}%"))
+    total = int(
+        (
+            await session.execute(
+                select(func.count(ManualOutreach.id))
+                .join(Lead, Lead.id == ManualOutreach.lead_id)
+                .outerjoin(Business, Business.id == Lead.business_id)
+                .where(*filters)
+            )
+        ).scalar_one()
+    )
+    offset = (page - 1) * page_size
+    rows = (
+        await session.execute(
+            select(ManualOutreach, Lead, Business)
+            .join(Lead, Lead.id == ManualOutreach.lead_id)
+            .outerjoin(Business, Business.id == Lead.business_id)
+            .where(*filters)
+            .order_by(ManualOutreach.created_at.asc(), ManualOutreach.id.asc())
+            .limit(page_size)
+            .offset(offset)
+        )
+    ).all()
+    lead_ids = [lead.id for _, lead, _ in rows]
+    proposals = await _latest_proposals(session, lead_ids)
+    runs = await _runs(session, [item.lead_id for item, _, _ in rows if item.assets_requested])
+    items = [
+        _item_out(item, lead, business, proposals.get(lead.id), runs.get(lead.id, []))
+        for item, lead, business in rows
+    ]
+    return {"items": items, "total": total, "page": page, "page_size": page_size}
+
+
 async def _load(
     session: AsyncSession, item_id: uuid.UUID
 ) -> tuple[ManualOutreach, Lead, Business | None] | None:
@@ -599,7 +646,9 @@ async def backfill_assets(
     return picked
 
 
-async def mark_sent(session: AsyncSession, item_id: uuid.UUID, by: str) -> dict[str, object] | None:
+async def mark_sent(
+    session: AsyncSession, item_id: uuid.UUID, by: str, *, include_details: bool = True
+) -> dict[str, object] | None:
     """The person sent the message: record it, start the cooldown (as `sending.mark_sent` does
     for a Gmail send) and move the lead to Completed."""
     loaded = await _load(session, item_id)
@@ -618,4 +667,6 @@ async def mark_sent(session: AsyncSession, item_id: uuid.UUID, by: str) -> dict[
     await activity.emit(session, "manual_sent", f"Message sent by hand on {item.channel} "
                         f"(marked by {by})", lead_id=lead.id, agent="outreach")  # fmt: skip
     await session.flush()
+    if not include_details:
+        return {"id": str(item.id), "status": str(item.status), "sent_at": now.isoformat()}
     return await _one(session, item, lead, business)

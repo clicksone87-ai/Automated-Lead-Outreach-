@@ -129,6 +129,13 @@ export interface ManualOutreachItem {
   created_at: string;
 }
 
+export interface ManualOutreachPage {
+  items: ManualOutreachItem[];
+  total: number;
+  page: number;
+  page_size: number;
+}
+
 export interface AutonomyCondition {
   key: string;
   label: string;
@@ -180,11 +187,12 @@ export function useSuppressions() {
   return useQuery({ queryKey: ["suppressions"], queryFn: () => call<SuppressionItem[]>("/api/suppressions") });
 }
 
-export function useManualOutreach(status = "pending") {
+export function useManualOutreach(status = "pending", page = 1, q = "") {
+  const params = new URLSearchParams({ state: status, page: String(page), page_size: "100" });
+  if (q) params.set("q", q);
   return useQuery({
-    queryKey: ["manual-outreach", status],
-    queryFn: () => call<ManualOutreachItem[]>(`/api/manual-outreach?state=${status}`),
-    // The list is large (hundreds of drafts); marking an item done refreshes it at once.
+    queryKey: ["manual-outreach", status, page, q],
+    queryFn: () => call<ManualOutreachPage>(`/api/manual-outreach?${params.toString()}`),
     refetchInterval: 60_000,
   });
 }
@@ -258,11 +266,40 @@ export function usePrepareAssets() {
 }
 
 export function useManualMarkSent() {
-  return useManualStep(
-    (id: string) => `/api/manual-outreach/${id}/mark-sent`,
-    () => ({}),
-    "Marked as sent; the cooldown for this business has started",
-  );
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) =>
+      call<{ id: string; status: string; sent_at: string }>(`/api/manual-outreach/${id}/mark-sent`, {
+        method: "POST",
+        body: JSON.stringify({ done_by: "dashboard" }),
+      }),
+    onMutate: async (id) => {
+      const key = ["manual-outreach", "pending"];
+      await qc.cancelQueries({ queryKey: key });
+      const previous = qc.getQueriesData<ManualOutreachPage>({ queryKey: key });
+      qc.setQueriesData<ManualOutreachPage>({ queryKey: key }, (page) => {
+        if (!page?.items.some((item) => item.id === id)) return page;
+        return {
+          ...page,
+          items: page.items.filter((item) => item.id !== id),
+          total: Math.max(0, page.total - 1),
+        };
+      });
+      return { previous };
+    },
+    onSuccess: () => {
+      toast.success("Marked as sent; the cooldown for this business has started");
+      qc.invalidateQueries({ queryKey: ["overview"] });
+      qc.invalidateQueries({ queryKey: ["leads"] });
+      qc.invalidateQueries({ queryKey: ["completed"] });
+      qc.invalidateQueries({ queryKey: ["manual-outreach", "pending"] });
+    },
+    onError: (error: Error, _id, context) => {
+      context?.previous.forEach(([key, data]) => qc.setQueryData(key, data));
+      toast.error("Could not mark as sent", { description: error.message });
+      qc.invalidateQueries({ queryKey: ["manual-outreach", "pending"] });
+    },
+  });
 }
 
 export interface GmailOutboxItem {

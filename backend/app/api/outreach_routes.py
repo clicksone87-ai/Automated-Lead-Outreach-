@@ -10,7 +10,7 @@ import uuid
 from datetime import UTC, datetime
 from typing import Any
 
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, HTTPException, Query, status
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import select
@@ -37,7 +37,7 @@ from app.orchestrator.queue import enqueue_pipeline
 from app.services import activity, autonomy
 from app.services import attachments as attachment_policy
 from app.services import manual_outreach as manual
-from app.services.manual_outreach import ManualOutreachError, list_queue, set_status, sync_queue
+from app.services.manual_outreach import ManualOutreachError, set_status, sync_queue
 from app.services.not_useful_leads import working
 from app.services.outreach_jobs import suppress
 from app.services.proposal_render import render_proposal
@@ -133,11 +133,17 @@ async def _load(
 
 
 @router.get("/manual-outreach")
-async def manual_outreach(session: SessionDep, state: str = "pending") -> list[dict[str, Any]]:
+async def manual_outreach(
+    session: SessionDep,
+    state: str = "pending",
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=100, ge=1, le=250),
+    q: str | None = Query(default=None, max_length=120),
+) -> dict[str, Any]:
     await sync_queue(session)
     await session.commit()
     try:
-        return await list_queue(session, state)
+        return await manual.list_queue_page(session, state, page=page, page_size=page_size, q=q)
     except ValueError as exc:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(exc)) from exc
 

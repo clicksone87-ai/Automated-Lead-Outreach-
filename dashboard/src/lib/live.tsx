@@ -3,6 +3,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { API_URL, type Activity } from "./api";
+import type { ManualOutreachPage } from "./outreach";
 import { qk } from "./queries";
 
 type LiveState = { connected: boolean; last: Activity | null };
@@ -31,7 +32,17 @@ export function LiveEvents({ children }: { children: React.ReactNode }) {
       qc.invalidateQueries({ queryKey: qk.activity });
       qc.invalidateQueries({ queryKey: ["leads"] });
       if (keys.has("sources")) qc.invalidateQueries({ queryKey: qk.sources });
-      if (keys.has("manual_sent")) qc.invalidateQueries({ queryKey: ["manual-outreach"] });
+      if (keys.has("manual_sent")) {
+        const leadIds = new Set([...keys].filter((key) => key.startsWith("lead:")).map((key) => key.slice(5)));
+        qc.setQueriesData<ManualOutreachPage>({ queryKey: ["manual-outreach", "pending"] }, (page) => {
+          if (!page) return page;
+          const removed = page.items.filter((item) => leadIds.has(item.lead_id)).length;
+          return removed
+            ? { ...page, items: page.items.filter((item) => !leadIds.has(item.lead_id)), total: Math.max(0, page.total - removed) }
+            : page;
+        });
+        qc.invalidateQueries({ queryKey: ["manual-outreach", "pending"] });
+      }
       if (keys.has("email_sent")) qc.invalidateQueries({ queryKey: ["gmail-outbox"] });
       if (keys.has("manual_sent") || keys.has("email_sent")) {
         qc.invalidateQueries({ queryKey: ["completed"] });
