@@ -94,6 +94,8 @@ class WebsiteBuilderAgent:
         brief_row = await s.get(Brief, lead_id)
         if lead is None or brief_row is None or lead.business_id is None:
             return AgentOutcome(False, None, "missing lead/brief")
+        if not ctx.settings.website_builder_enabled:
+            return AgentOutcome(True, None, "website builder disabled by configuration")
         brief = brief_row.data
         if "website_builder" not in brief.get("agents_to_run", []):
             return AgentOutcome(True, None, "website not needed for this lead")

@@ -75,7 +75,9 @@ def verified_quotes(quotes: list[str], source: str) -> list[str]:
     return [q for q in quotes if len(q.strip()) >= 8 and _norm(q.strip(" \"'“”…")) in haystack]
 
 
-def agents_to_run(services: list[str], has_site: bool, trigger: str) -> list[str]:
+def agents_to_run(
+    services: list[str], has_site: bool, trigger: str, *, website_builder_enabled: bool = True
+) -> list[str]:
     run = ["contact_enrichment"]
     if has_site and (
         {"redesign", "seo"} & set(services) or trigger == TriggerType.BROKEN_OR_OUTDATED_SITE
@@ -83,7 +85,7 @@ def agents_to_run(services: list[str], has_site: bool, trigger: str) -> list[str
         run.append("audit")
     if {"logo", "website", "redesign"} & set(services):
         run.append("branding")
-    if {"website", "redesign"} & set(services):
+    if website_builder_enabled and {"website", "redesign"} & set(services):
         run.append("website_builder")
     if "branding" in run or "website_builder" in run:
         run.append("quality_check")
@@ -297,7 +299,12 @@ class RequirementsAgent:
                     combined=combined,
                     signals=signals,
                 ),
-                "agents_to_run": agents_to_run(services, has_site, lead.trigger_type),
+                "agents_to_run": agents_to_run(
+                    services,
+                    has_site,
+                    lead.trigger_type,
+                    website_builder_enabled=ctx.settings.website_builder_enabled,
+                ),
                 "assumptions": assumptions,
                 "used_llm": llm is not None,
             }
