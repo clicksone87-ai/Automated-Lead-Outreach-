@@ -139,8 +139,8 @@ class Settings(BaseSettings):
     openrouter_api_key: SecretStr | None = None
     openrouter_design_model: str = "openrouter/free"
     ai_website_design: bool = True
-    # Disable website preview generation while the team focuses on outreach and email drafts.
-    website_builder_enabled: bool = True
+    # Website previews stay off until a person enables them after the outreach phase.
+    website_builder_enabled: bool = False
     # Gemini heavy-lane requests the free asset backfill leaves for real leads each day
     free_design_reserve: int = Field(default=30, ge=0)
     # Our own past work as design references (private, never committed): the raw sample
