@@ -188,12 +188,11 @@ export function useSuppressions() {
 }
 
 export function useManualOutreach(status = "pending", page = 1, q = "") {
-  const params = new URLSearchParams({ state: status, page: String(page), page_size: "100" });
+  const params = new URLSearchParams({ state: status, page: String(page), page_size: "25" });
   if (q) params.set("q", q);
   return useQuery({
     queryKey: ["manual-outreach", status, page, q],
     queryFn: () => call<ManualOutreachPage>(`/api/manual-outreach?${params.toString()}`),
-    refetchInterval: 60_000,
   });
 }
 
@@ -277,6 +276,9 @@ export function useManualMarkSent() {
       const key = ["manual-outreach", "pending"];
       await qc.cancelQueries({ queryKey: key });
       const previous = qc.getQueriesData<ManualOutreachPage>({ queryKey: key });
+      const shouldRefill = previous.some(([, page]) =>
+        !!page && page.items.length === 1 && page.items[0]?.id === id && page.total > 1,
+      );
       qc.setQueriesData<ManualOutreachPage>({ queryKey: key }, (page) => {
         if (!page?.items.some((item) => item.id === id)) return page;
         return {
@@ -285,14 +287,14 @@ export function useManualMarkSent() {
           total: Math.max(0, page.total - 1),
         };
       });
-      return { previous };
+      return { previous, shouldRefill };
     },
-    onSuccess: () => {
+    onSuccess: (_result, _id, context) => {
       toast.success("Marked as sent; the cooldown for this business has started");
       qc.invalidateQueries({ queryKey: ["overview"] });
       qc.invalidateQueries({ queryKey: ["leads"] });
       qc.invalidateQueries({ queryKey: ["completed"] });
-      qc.invalidateQueries({ queryKey: ["manual-outreach", "pending"] });
+      if (context?.shouldRefill) qc.invalidateQueries({ queryKey: ["manual-outreach", "pending"] });
     },
     onError: (error: Error, _id, context) => {
       context?.previous.forEach(([key, data]) => qc.setQueryData(key, data));

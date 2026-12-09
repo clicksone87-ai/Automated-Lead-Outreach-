@@ -34,14 +34,22 @@ export function LiveEvents({ children }: { children: React.ReactNode }) {
       if (keys.has("sources")) qc.invalidateQueries({ queryKey: qk.sources });
       if (keys.has("manual_sent")) {
         const leadIds = new Set([...keys].filter((key) => key.startsWith("lead:")).map((key) => key.slice(5)));
-        qc.setQueriesData<ManualOutreachPage>({ queryKey: ["manual-outreach", "pending"] }, (page) => {
-          if (!page) return page;
+        const pages = qc.getQueriesData<ManualOutreachPage>({ queryKey: ["manual-outreach", "pending"] });
+        let refillPendingPages = false;
+        for (const [queryKey, page] of pages) {
+          if (!page) continue;
           const removed = page.items.filter((item) => leadIds.has(item.lead_id)).length;
-          return removed
-            ? { ...page, items: page.items.filter((item) => !leadIds.has(item.lead_id)), total: Math.max(0, page.total - removed) }
-            : page;
-        });
-        qc.invalidateQueries({ queryKey: ["manual-outreach", "pending"] });
+          if (!removed) continue;
+          qc.setQueryData<ManualOutreachPage>(queryKey, {
+            ...page,
+            items: page.items.filter((item) => !leadIds.has(item.lead_id)),
+            total: Math.max(0, page.total - removed),
+          });
+          if (page.items.length === removed && page.total > removed) {
+            refillPendingPages = true;
+          }
+        }
+        if (refillPendingPages) qc.invalidateQueries({ queryKey: ["manual-outreach", "pending"] });
       }
       if (keys.has("email_sent")) qc.invalidateQueries({ queryKey: ["gmail-outbox"] });
       if (keys.has("manual_sent") || keys.has("email_sent")) {

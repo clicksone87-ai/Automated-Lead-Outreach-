@@ -4,6 +4,7 @@ import { Check, Copy, ExternalLink, Inbox, SkipForward } from "lucide-react";
 import { Search } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
+import { countryName } from "@/lib/format";
 import { PageHeader } from "@/components/common/page-header";
 import { CardsSkeleton, EmptyState, ErrorState } from "@/components/common/states";
 import { ManualSteps } from "@/components/outreach/manual-steps";
@@ -20,7 +21,6 @@ import {
   useManualOutreachSkip,
   usePrepareAssets,
 } from "@/lib/outreach";
-import { countryName } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 function safeHref(url: string | null): string | null {
@@ -141,18 +141,16 @@ const FILTERS = [
   { key: "ready", label: "Files ready", test: (i: ManualOutreachItem) => i.attachments.length > 0 },
 ] as const;
 
-const PAGE_SIZE = 100;
+const PAGE_SIZE = 25;
 
 export default function ManualOutreachPage() {
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [filter, setFilter] = useState<(typeof FILTERS)[number]["key"]>("all");
-  const [selectedId, setSelectedId] = useState<string | null>(null);
   const { data, isLoading, isError, error, refetch, isFetching } = useManualOutreach("pending", page, debouncedSearch);
   const active = FILTERS.find((f) => f.key === filter) ?? FILTERS[0];
   const items = (data?.items ?? []).filter(active.test);
-  const selected = items.find((item) => item.id === selectedId) ?? items[0] ?? null;
   const pageCount = Math.max(1, Math.ceil((data?.total ?? 0) / PAGE_SIZE));
 
   useEffect(() => {
@@ -162,10 +160,6 @@ export default function ManualOutreachPage() {
     }, 250);
     return () => window.clearTimeout(timer);
   }, [search]);
-
-  useEffect(() => {
-    if (selected && selected.id !== selectedId) setSelectedId(selected.id);
-  }, [selected, selectedId]);
 
   return (
     <>
@@ -211,48 +205,18 @@ export default function ManualOutreachPage() {
             ))}
           </div>
           {items.length === 0 ? <p className="text-sm text-muted-foreground">No businesses on this page match this filter.</p> : (
-            <div className="grid items-start gap-4 xl:grid-cols-[minmax(320px,0.8fr)_minmax(0,1.2fr)]">
-              <div className="overflow-hidden rounded-xl border bg-card">
-                <div className="max-h-[70vh] overflow-auto">
-                  <table className="w-full text-sm">
-                    <thead className="sticky top-0 z-10 border-b bg-surface-raised text-left text-xs text-muted-foreground">
-                      <tr>
-                        <th scope="col" className="px-3 py-2 font-medium">Business</th>
-                        <th scope="col" className="px-3 py-2 font-medium">Next step</th>
-                        <th scope="col" className="px-3 py-2"><span className="sr-only">Open</span></th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {items.map((item) => (
-                        <tr key={item.id} className={cn("border-b last:border-0", selected?.id === item.id && "bg-primary-soft/60")}>
-                          <td className="max-w-[230px] px-3 py-2">
-                            <div className="truncate font-medium" title={item.business_name ?? undefined}>{item.business_name ?? "Manual lead"}</div>
-                            <div className="truncate text-xs text-muted-foreground">
-                              {[item.country ? countryName(item.country) : null, item.services.slice(0, 2).join(", ")].filter(Boolean).join(" · ")}
-                            </div>
-                          </td>
-                          <td className="whitespace-nowrap px-3 py-2 text-xs text-muted-foreground">
-                            {item.attachments.length ? "Files ready" : item.step.replaceAll("_", " ")}
-                          </td>
-                          <td className="px-2 py-2 text-right">
-                            <Button variant="ghost" size="xs" aria-pressed={selected?.id === item.id} onClick={() => setSelectedId(item.id)}>Open</Button>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-                <div className="flex items-center justify-between gap-2 border-t px-3 py-2">
-                  <span className="text-xs text-muted-foreground">Page {page} of {pageCount}</span>
-                  <div className="flex gap-2">
-                    <Button variant="outline" size="sm" disabled={page <= 1 || isFetching} onClick={() => setPage((n) => n - 1)}>Previous</Button>
-                    <Button variant="outline" size="sm" disabled={page >= pageCount || isFetching} onClick={() => setPage((n) => n + 1)}>Next</Button>
-                  </div>
-                </div>
-              </div>
-              <div className="min-w-0">{selected ? <DraftCard key={selected.id} item={selected} /> : null}</div>
+            <div className="grid items-start gap-4">
+              {items.map((item) => <DraftCard key={item.id} item={item} />)}
             </div>
           )}
+          <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t pt-4">
+            <span className="text-sm text-muted-foreground">Page {page} of {pageCount} - up to {PAGE_SIZE} full messages per page</span>
+            <div className="flex gap-2">
+              <Button variant="outline" size="sm" onClick={() => refetch()} disabled={isFetching}>Refresh</Button>
+              <Button variant="outline" size="sm" disabled={page <= 1 || isFetching} onClick={() => setPage((n) => n - 1)}>Previous</Button>
+              <Button variant="outline" size="sm" disabled={page >= pageCount || isFetching} onClick={() => setPage((n) => n + 1)}>Next</Button>
+            </div>
+          </div>
         </>
       )}
     </>
