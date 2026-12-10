@@ -1984,6 +1984,7 @@ export interface components {
             used: number;
             /** Remaining */
             remaining: number;
+            enforced: boolean;
         };
         /** ReasonCount */
         ReasonCount: {

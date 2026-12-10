@@ -724,7 +724,7 @@ async def continue_lead(lead_id: uuid.UUID, adapters: Adapters | None = None) ->
         lane = lead.lane if lead else None
         timings = dict(lead.lane_timings or {}) if lead else {}
     result = await pipeline.run_steps(lead_id, FAST_STEPS, adapters, timeouts=FAST_TIMEOUTS)
-    if lane == "heavy" and heavy_unfinished(timings):
+    if get_settings().asset_generation_enabled and lane == "heavy" and heavy_unfinished(timings):
         # Heavy work belongs on the heavy queue (one job at a time), never inline here.
         from app.orchestrator.queue import enqueue_heavy  # noqa: PLC0415
 

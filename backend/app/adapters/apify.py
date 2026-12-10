@@ -71,7 +71,7 @@ class ApifyClient:
         self._client = client or httpx.AsyncClient(timeout=httpx.Timeout(90, connect=15))
         self._poll = poll_s
         self._max_wait = max_wait_s
-        self._live: tuple[float, float | None] | None = None
+        self._live: tuple[float, float | None, float | None] | None = None
 
     async def run_actor(
         self,
@@ -147,16 +147,19 @@ class ApifyClient:
 
     async def _check_live_cap(self) -> None:
         """Belt and braces: per-run cost reports can lag, so the account's own monthly usage
-        (cached 5 min) must also be below APIFY_MONTHLY_CAP_USD before any run starts."""
-        from app.config import get_settings  # noqa: PLC0415
+        (cached 5 min) must remain below Apify's reported account limit before any run starts."""
         from app.orchestrator.quota import FreeQuotaExceededError  # noqa: PLC0415
 
         now = time.monotonic()
         if self._live is None or now - self._live[0] > 300:
             usage = await self.monthly_usage()
-            self._live = (now, usage["used_usd"] if usage else None)
-        used, cap = self._live[1], get_settings().apify_monthly_cap_usd
-        if used is not None and used >= cap:
+            self._live = (
+                now,
+                usage["used_usd"] if usage else None,
+                usage["limit_usd"] if usage else None,
+            )
+        used, cap = self._live[1], self._live[2]
+        if used is not None and cap is not None and cap > 0 and used >= cap:
             raise FreeQuotaExceededError("apify:account(live)", used, cap, 0.0)
 
     async def monthly_usage(self) -> dict[str, Any] | None:

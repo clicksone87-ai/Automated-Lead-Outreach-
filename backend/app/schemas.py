@@ -52,6 +52,7 @@ class QuotaOut(BaseModel):
     cap: float
     used: float
     remaining: float
+    enforced: bool = True
 
 
 class ProviderRouteOut(BaseModel):

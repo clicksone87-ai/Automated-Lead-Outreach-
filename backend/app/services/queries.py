@@ -867,7 +867,7 @@ async def provider_routes(
     session: AsyncSession, settings: Settings, adapters: Adapters, report: list[dict[str, Any]]
 ) -> list[ProviderRouteOut]:
     """Search router and LLM fallback chains in order: the active provider is the first one
-    that is configured and still inside every cap."""
+    that is configured and still inside enforced caps."""
     chain = getattr(adapters.search, "adapters", None)
     search_order = [a.name for a in chain] if chain else settings.search_order
     for name in settings.search_order:  # show unconfigured providers too, after the live chain
@@ -909,7 +909,9 @@ async def provider_routes(
             unit_rows = [r for r in rows if r["unit"] != "USD credit"]
             day_caps = [float(r["cap"]) for r in unit_rows if r["period"] == "day"]
             month_caps = [float(r["cap"]) for r in unit_rows if r["period"] == "month"]
-            exhausted = any(float(r["remaining"]) <= 0 for r in rows)
+            exhausted = settings.provider_quota_enforcement and any(
+                float(r["remaining"]) <= 0 for r in rows
+            )
             configured = name in st and st[name].configured
             active = configured and not exhausted and not found_active
             found_active = found_active or active

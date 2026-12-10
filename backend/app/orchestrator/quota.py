@@ -189,7 +189,7 @@ async def consume(
     description: str | None = None,
     settings: Settings | None = None,
 ) -> Cost:
-    """Check every applicable free cap, then record the usage. Raises FreeQuotaExceededError.
+    """Optionally check local estimated caps, always check reported balances, then track usage.
 
     The check and the record are committed in their own short transaction, not the caller's:
     the cap lock is held for milliseconds instead of a whole pipeline step (which serialised
@@ -201,26 +201,27 @@ async def consume(
     s = settings or get_settings()
     async with _own_transaction() as own:
         await own.execute(text("SELECT pg_advisory_xact_lock(:k)"), {"k": _LOCK_KEY})
-        for q in applicable(quotas(s), provider, scope):
-            amount = units if q.measure == "units" else credit_usd
-            if amount <= 0:
-                continue
-            spent = await used(own, q)
-            if spent + amount > q.cap + 1e-9:
-                await _insert(
-                    own,
-                    PolicyDecision(
-                        check="free_quota",
-                        action=f"{agent}:{provider}",
-                        lead_id=lead_id,
-                        allowed=False,
-                        reason=f"{q.scope} free cap {q.cap:g} {q.unit_label} reached "
-                        f"(used {spent:g})",
-                        details={"scope": q.scope, "amount": amount},
-                    ),
-                )
-                await own.commit()  # keep the refusal on record
-                raise FreeQuotaExceededError(q.scope, spent, q.cap, amount)
+        if s.provider_quota_enforcement or provider == "gmail":
+            for q in applicable(quotas(s), provider, scope):
+                amount = units if q.measure == "units" else credit_usd
+                if amount <= 0:
+                    continue
+                spent = await used(own, q)
+                if spent + amount > q.cap + 1e-9:
+                    await _insert(
+                        own,
+                        PolicyDecision(
+                            check="free_quota",
+                            action=f"{agent}:{provider}",
+                            lead_id=lead_id,
+                            allowed=False,
+                            reason=f"{q.scope} free cap {q.cap:g} {q.unit_label} reached "
+                            f"(used {spent:g})",
+                            details={"scope": q.scope, "amount": amount},
+                        ),
+                    )
+                    await own.commit()  # keep the refusal on record
+                    raise FreeQuotaExceededError(q.scope, spent, q.cap, amount)
         await _check_live_balance(own, provider, units, credit_usd, agent=agent, lead_id=lead_id)
         row = Cost(
             provider=provider,
@@ -439,6 +440,7 @@ async def report(
                 "cap": q.cap,
                 "used": round(u, 5),
                 "remaining": round(max(0.0, q.cap - u), 5),
+                "enforced": s.provider_quota_enforcement or q.provider == "gmail",
             }
         )
     return out

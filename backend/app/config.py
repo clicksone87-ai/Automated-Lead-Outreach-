@@ -60,6 +60,8 @@ class Settings(BaseSettings):
     # Runtime
     app_mode: AppMode = AppMode.LOCAL
     app_tier: AppTier = AppTier.FREE
+    # Local estimated quota switch; provider-reported balances and actual API limits remain.
+    provider_quota_enforcement: bool = True
     log_level: str = "INFO"
     # Fixture-backed mocks for integrations without keys. Honoured ONLY when APP_MODE=test
     # (the automated test suite); the running system never uses mock adapters or mock data.

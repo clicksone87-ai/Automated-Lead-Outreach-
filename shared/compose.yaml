@@ -16,6 +16,7 @@ services:
       DESIGN_LIBRARY_DIR: /design-library
       OUTREACH_EMAIL_MODE: provider
       GMAIL_DAILY_SEND_CAP: "0"
+      PROVIDER_QUOTA_ENFORCEMENT: ${PROVIDER_QUOTA_ENFORCEMENT:-true}
       OSM_SWEEP_ENABLED: "false"
       SOCIAL_SOURCES_ENABLED: "false"
       AI_WEBSITE_DESIGN: "false"

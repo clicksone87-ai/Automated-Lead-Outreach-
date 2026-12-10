@@ -66,7 +66,7 @@ class RuntimeSettings(BaseModel):
     daily_budget_usd: float = Field(default=4.0, ge=0)
     monthly_budget_usd: float = Field(default=120.0, ge=0)
     # Record estimated spend without stopping work at application budget caps.
-    # Free-tier provider quotas are enforced independently in orchestrator.quota.
+    # Estimated provider quotas are separately controlled by PROVIDER_QUOTA_ENFORCEMENT.
     budget_enforcement: bool = True
     # keys: "agent:<name>" or "provider:<name>"
     budget_caps: dict[str, BudgetCap] = Field(default_factory=dict)

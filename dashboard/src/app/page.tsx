@@ -127,7 +127,7 @@ export default function OverviewPage() {
             <Panel>
               <PanelHeader
                 title={o?.budget.enforced ? "Spend vs caps" : "Spend tracking"}
-                description={o?.budget.enforced ? "API costs across all providers, last 30 days." : "Spend is recorded; application budget caps are off. Provider quotas still apply."}
+                description={o?.budget.enforced ? "API costs across all providers, last 30 days." : "Spend is recorded. App budget caps are off."}
                 action={
                   o && (
                     <span className="tabular text-xs text-muted-foreground">

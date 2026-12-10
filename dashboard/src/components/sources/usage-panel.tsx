@@ -42,10 +42,10 @@ function QuotaTile({ q, live }: { q: Quota; live?: string | null }) {
       <div className="flex items-baseline justify-between gap-2 text-xs">
         <span className="font-medium">{LABELS[q.scope] ?? q.scope}</span>
         <span className="tabular text-muted-foreground">
-          {fmt(q, q.used)} / {fmt(q, q.cap)}
+          {q.enforced ? `${fmt(q, q.used)} / ${fmt(q, q.cap)}` : `${fmt(q, q.used)} used · local cap off`}
         </span>
       </div>
-      <Meter value={q.used} max={q.cap || 1} label={`${LABELS[q.scope] ?? q.scope} used`} />
+      {q.enforced && <Meter value={q.used} max={q.cap || 1} label={`${LABELS[q.scope] ?? q.scope} used`} />}
       {live && <p className="text-xs text-muted-foreground">{live}</p>}
     </div>
   );
@@ -70,7 +70,7 @@ export function UsagePanel() {
     <Panel className="mb-6">
       <PanelHeader
         title="Provider usage"
-        description="How much of each provider's allowance is used. Work pauses on its own when a limit is reached and resumes when it resets."
+        description="Usage is recorded. Local estimated caps can be disabled; provider rate limits and reported balances still apply."
         action={<Gauge className="size-4 text-muted-foreground" aria-hidden />}
       />
       <div className="space-y-4 p-5">
