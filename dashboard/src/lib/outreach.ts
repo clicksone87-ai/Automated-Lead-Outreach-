@@ -102,6 +102,9 @@ export interface ManualOutreachItem {
   business_name: string | null;
   lead_status: string;
   country: string | null;
+  phone: string | null;
+  /** Opens WhatsApp with the tailored message filled in; a person still presses Send. */
+  whatsapp_url: string | null;
   services: string[];
   channel: string;
   /** Found on, or reached through, a social platform. */

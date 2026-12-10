@@ -2,7 +2,8 @@
 name: leads-view
 services:
   api:
-    image: leads-backend:view-b1966e5
+    build: ../backend
+    image: leads-backend:manual-team
     restart: unless-stopped
     read_only: true
     tmpfs: [/tmp]
@@ -29,6 +30,10 @@ services:
       timeout: 6s
       retries: 6
   dashboard:
+    build:
+      context: ../dashboard
+      args:
+        NEXT_PUBLIC_MANUAL_TEAM: "true"
     image: leads-dashboard:manual-team
     restart: unless-stopped
     read_only: true

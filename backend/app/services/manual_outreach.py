@@ -20,7 +20,9 @@ from collections import defaultdict
 from collections.abc import Iterable
 from datetime import UTC, datetime, timedelta
 from typing import Any
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
+
+import phonenumbers
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -242,16 +244,20 @@ def _progress(
     }
 
 
-def _next_step(item: ManualOutreach, progress: dict[str, Any] | None) -> str:
+def _next_step(
+    item: ManualOutreach, progress: dict[str, Any] | None, *, whatsapp_ready: bool = False
+) -> str:
     """What the person does next (the dashboard shows the matching button)."""
     if item.sent_at is not None:
         return "sent"
     if item.status != ManualOutreachStatus.PENDING:
         return str(item.status)
-    if item.channel == FIND_CONTACT and item.contact_confirmed_at is None:
+    if item.channel == FIND_CONTACT and item.contact_confirmed_at is None and not whatsapp_ready:
         return "find_contact"
-    if item.contact_confirmed_at is None:
+    if item.contact_confirmed_at is None and not whatsapp_ready:
         return "confirm_contact"  # assets made ahead wait until the route is checked
+    if not get_settings().asset_generation_enabled:
+        return "ready_to_send"
     if progress is not None:
         status = progress["status"]
         if status in ("queued", "running"):
@@ -275,12 +281,25 @@ def _item_out(
     found = item.post_link if item.channel == FIND_CONTACT and item.contact_confirmed_at else None
     found_email = found if found and "@" in found and "/" not in found else None
     sender = get_settings().gmail_sender.strip()
+    whatsapp_url = None
+    phone = business.phone.strip() if business and business.phone else None
+    message = drafts.get("dm") or drafts.get("comment") or drafts.get("contact_form") or ""
+    if phone and message:
+        try:
+            parsed = phonenumbers.parse(phone, lead.country or None)
+            if phonenumbers.is_valid_number(parsed):
+                international = phonenumbers.format_number(parsed, phonenumbers.PhoneNumberFormat.E164)
+                whatsapp_url = f"https://wa.me/{international[1:]}?text={quote(str(message))}"
+        except phonenumbers.NumberParseException:
+            pass
     return {
         "id": item.id,
         "lead_id": lead.id,
         "business_name": business.name if business else None,
         "lead_status": lead.status,
         "country": lead.country,
+        "phone": phone,
+        "whatsapp_url": whatsapp_url,
         "services": services,
         "channel": item.channel,
         # Social media leads are grouped apart in the dashboard.
@@ -290,7 +309,7 @@ def _item_out(
         "dm": drafts.get("dm", ""),
         "contact_form": drafts.get("contact_form", ""),
         "status": item.status,
-        "step": _next_step(item, progress),
+        "step": _next_step(item, progress, whatsapp_ready=whatsapp_url is not None),
         "contact_confirmed_at": item.contact_confirmed_at,
         "contact_confirmed_by": item.contact_confirmed_by,
         "assets_suggested": lanes.suggested_kinds(services),
@@ -543,6 +562,8 @@ async def prepare_assets(
     """Record the person's choice and set the brief up for exactly those assets. The caller
     commits and then queues the heavy job (never runs it in the request)."""
     loaded = await _load(session, item_id)
+    if not get_settings().asset_generation_enabled:
+        raise ManualOutreachError("Asset generation is paused during outreach")
     if loaded is None:
         return None
     item, lead, business = loaded

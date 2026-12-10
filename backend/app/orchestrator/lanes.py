@@ -168,6 +168,8 @@ HEAVY_FORCE: dict[str, ForceHook] = {
 
 
 def heavy_steps_in(brief: dict[str, Any] | None) -> list[str]:
+    if not get_settings().asset_generation_enabled:
+        return []
     return [s for s in HEAVY_STEPS if s in (brief or {}).get("agents_to_run", [])]
 
 
@@ -435,6 +437,17 @@ async def enqueue_fast(lead_ids: Sequence[uuid.UUID], batch_size: int | None = N
 
 async def run_heavy(lead_id: uuid.UUID, adapters: Adapters | None = None) -> PipelineState:
     """Logos, website preview and the full audit for one lead, then a proposal with them."""
+    if not get_settings().asset_generation_enabled:
+        # Drain an already queued legacy heavy job without invoking asset agents. The normal
+        # fast steps resume qualification/contact/proposal work; no asset is generated.
+        async with session_scope() as session:
+            lead = await session.get(Lead, lead_id)
+            if lead is None:
+                return PipelineState()
+            lead.lane = "fast"
+            set_state(lead, "skipped", "asset generation disabled; resumed in fast lane")
+        await mark([lead_id], "heavy", finished=_now(), stopped_at="assets_disabled")
+        return await pipeline.run_steps(lead_id, FAST_STEPS, adapters, timeouts=FAST_TIMEOUTS)
     await mark([lead_id], "heavy", started=_now(), deferred=None, retry_after=None)
     try:
         result = await pipeline.run_steps(
@@ -570,6 +583,8 @@ async def promote_high_intent(lead_ids: Sequence[uuid.UUID]) -> int:
 
 
 async def send_to_heavy(lead_ids: Sequence[uuid.UUID], *, requested_by: str) -> int:
+    if not get_settings().asset_generation_enabled:
+        return 0
     from app.orchestrator.queue import enqueue_heavy  # noqa: PLC0415
 
     queued = 0
@@ -584,6 +599,28 @@ async def send_to_heavy(lead_ids: Sequence[uuid.UUID], *, requested_by: str) -> 
                        started=None, finished=None, seconds=None)  # fmt: skip
             queued += 1
     return queued
+
+
+async def resume_asset_backlog(*, limit: int = 200) -> list[uuid.UUID]:
+    """Move legacy heavy-lane leads back to draft processing while asset work is disabled."""
+    if get_settings().asset_generation_enabled:
+        return []
+    terminal = (
+        LeadStatus.SUPPRESSED, LeadStatus.SENT, LeadStatus.REPLIED, LeadStatus.WON,
+        LeadStatus.LOST, LeadStatus.CLOSED, LeadStatus.NOT_USEFUL, LeadStatus.TRASHED,
+    )
+    async with session_scope() as session:
+        rows = list((await session.execute(
+            select(Lead).where(Lead.lane == "heavy", Lead.status.not_in([str(x) for x in terminal]))
+            .order_by(Lead.updated_at).limit(limit)
+        )).scalars())
+        ids = [lead.id for lead in rows]
+        for lead in rows:
+            lead.lane = "fast"
+            set_state(lead, "skipped", "asset generation disabled; resumed for outreach")
+    if ids:
+        await mark(ids, "heavy", finished=_now(), stopped_at="assets_disabled")
+    return ids
 
 
 ASSET_KINDS = ("logo", "website")
@@ -623,6 +660,8 @@ async def request_assets(
     With `kinds` (Manual outreach's "Prepare assets") exactly the chosen assets are made.
     `free` (the automatic backfill) skips the full audit and spends no Gemini or search
     credits."""
+    if not get_settings().asset_generation_enabled:
+        raise AssetsRequestError("Asset generation is paused during outreach")
     lead = await session.get(Lead, lead_id)
     if lead is None:
         raise KeyError(lead_id)

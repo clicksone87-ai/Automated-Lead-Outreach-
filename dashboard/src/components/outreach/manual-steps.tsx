@@ -33,14 +33,12 @@ const STATE_ICON = {
 function track(item: ManualOutreachItem): { key: string; label: string }[] {
   return [
     { key: "confirm", label: item.channel === "find_contact" ? "Find a contact" : "Confirm contact" },
-    { key: "assets", label: "Prepare assets" },
     { key: "send", label: "Send and mark as sent" },
   ];
 }
 
 function trackIndex(step: ManualOutreachItem["step"]): number {
   if (step === "confirm_contact" || step === "find_contact") return 0;
-  if (step === "prepare_assets" || step === "preparing_assets" || step === "assets_failed") return 1;
   return 2;
 }
 
@@ -139,13 +137,12 @@ export function FindContact({ pending, onFound, onNotFound }: {
 }
 
 /** The person's steps on one manual outreach item. Callbacks keep it free of data fetching. */
-export function ManualSteps({ item, pending, onConfirm, onContactFailed, onContactFound, onPrepare, onMarkSent }: {
+export function ManualSteps({ item, pending, onConfirm, onContactFailed, onContactFound, onMarkSent }: {
   item: ManualOutreachItem;
   pending?: boolean;
   onConfirm: () => void;
   onContactFailed: () => void;
   onContactFound: (value: string) => void;
-  onPrepare: (kinds: AssetKind[]) => void;
   onMarkSent: () => void;
 }) {
   const TRACK = track(item);
@@ -198,24 +195,13 @@ export function ManualSteps({ item, pending, onConfirm, onContactFailed, onConta
         </div>
       )}
 
-      {item.step === "prepare_assets" && (
-        <div className="grid gap-2">
-          <AssetChooser suggested={item.assets_suggested} disabled={pending} onPrepare={onPrepare} />
-          <p className="text-xs text-muted-foreground">Or send the drafts above as they are and mark the message as sent.</p>
-        </div>
-      )}
-
-      {progress && (item.step === "preparing_assets" || item.step === "assets_failed" || item.step === "ready_to_send") && (
+      {progress && (item.step === "preparing_assets" || item.step === "assets_failed") && (
         <div className="mb-3 grid gap-2">
           <div className="flex items-center gap-2">
             {item.step === "preparing_assets" && <StatusPill tone="info" pulse>Preparing assets</StatusPill>}
-            {item.step === "ready_to_send" && <StatusPill tone="success">Assets ready</StatusPill>}
             {item.step === "assets_failed" && <StatusPill tone="danger">Assets stopped{progress.reason ? `: ${progress.reason}` : ""}</StatusPill>}
           </div>
           <AssetProgress progress={progress} />
-          {item.step === "assets_failed" && (
-            <AssetChooser suggested={item.assets_requested?.kinds ?? item.assets_suggested} disabled={pending} onPrepare={onPrepare} />
-          )}
         </div>
       )}
 

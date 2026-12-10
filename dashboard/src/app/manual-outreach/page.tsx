@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, Copy, ExternalLink, Inbox, SkipForward } from "lucide-react";
+import { Check, Copy, ExternalLink, Inbox, MessageCircle, SkipForward } from "lucide-react";
 import { Search } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
@@ -19,7 +19,6 @@ import {
   useManualMarkSent,
   useManualOutreach,
   useManualOutreachSkip,
-  usePrepareAssets,
 } from "@/lib/outreach";
 import { cn } from "@/lib/utils";
 
@@ -66,9 +65,8 @@ function DraftCard({ item }: { item: ManualOutreachItem }) {
   const confirm = useConfirmContact();
   const failed = useContactFailed();
   const found = useContactFound();
-  const prepare = usePrepareAssets();
   const sent = useManualMarkSent();
-  const pending = skip.isPending || confirm.isPending || failed.isPending || found.isPending || prepare.isPending || sent.isPending;
+  const pending = skip.isPending || confirm.isPending || failed.isPending || found.isPending || sent.isPending;
   const href = safeHref(item.post_link);
   const drafts = [
     ["Comment", item.comment],
@@ -97,6 +95,16 @@ function DraftCard({ item }: { item: ManualOutreachItem }) {
           </a>
         ) : null}
       </header>
+      {item.whatsapp_url && (
+        <div className="mb-3 flex flex-wrap items-center gap-2 text-sm">
+          <span className="text-muted-foreground">Phone: {item.phone}</span>
+          <Button asChild variant="outline" size="sm">
+            <a href={item.whatsapp_url} target="_blank" rel="noopener noreferrer">
+              <MessageCircle className="size-4" aria-hidden /> Open WhatsApp draft
+            </a>
+          </Button>
+        </div>
+      )}
       <div className="grid gap-3 md:grid-cols-3">
         {drafts.map(([label, text]) => (
           <section key={label} className="rounded-lg border p-3">
@@ -120,7 +128,6 @@ function DraftCard({ item }: { item: ManualOutreachItem }) {
         onConfirm={() => confirm.mutate(item.id)}
         onContactFailed={() => failed.mutate(item.id)}
         onContactFound={(value) => found.mutate({ id: item.id, value })}
-        onPrepare={(kinds) => prepare.mutate({ id: item.id, kinds })}
         onMarkSent={() => sent.mutate(item.id)}
       />
       <footer className="mt-3 flex justify-end">

@@ -141,6 +141,8 @@ class Settings(BaseSettings):
     ai_website_design: bool = True
     # Website previews stay off until a person enables them after the outreach phase.
     website_builder_enabled: bool = False
+    # Disable all asset generation during the current email and manual outreach phase.
+    asset_generation_enabled: bool = False
     # Gemini heavy-lane requests the free asset backfill leaves for real leads each day
     free_design_reserve: int = Field(default=30, ge=0)
     # Our own past work as design references (private, never committed): the raw sample

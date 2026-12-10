@@ -81,7 +81,9 @@ async def fast_sweep(ctx: dict[str, Any]) -> int:
     """Queue leads the fast lane has not finished: never queued, stuck, deferred or paused."""
     async with session_scope() as session:
         due = await lanes.due_for_fast_lane(session)
-    return await lanes.enqueue_fast(due)
+    queued = await lanes.enqueue_fast(due)
+    resume = await lanes.resume_asset_backlog()
+    return queued + await lanes.enqueue_drafts(resume)
 
 
 async def draft_sweep(ctx: dict[str, Any]) -> int:
@@ -115,6 +117,8 @@ async def sent_from_gmail(ctx: dict[str, Any]) -> int:
 
 async def asset_backfill(ctx: dict[str, Any]) -> int:
     """Logos and website previews for leads a person reaches by hand, a few at a time."""
+    if not get_settings().asset_generation_enabled:
+        return 0
     from app.orchestrator import quota  # noqa: PLC0415
 
     async with session_scope() as session:
@@ -132,6 +136,8 @@ async def asset_backfill(ctx: dict[str, Any]) -> int:
 async def heavy_picker(ctx: dict[str, Any]) -> int:
     """Send today's best fast-lane leads to the heavy lane, within the daily limit and the
     Gemini quota left."""
+    if not get_settings().asset_generation_enabled:
+        return 0
     from app.orchestrator import quota  # noqa: PLC0415
 
     async with session_scope() as session:

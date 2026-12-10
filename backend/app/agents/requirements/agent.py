@@ -76,16 +76,17 @@ def verified_quotes(quotes: list[str], source: str) -> list[str]:
 
 
 def agents_to_run(
-    services: list[str], has_site: bool, trigger: str, *, website_builder_enabled: bool = True
+    services: list[str], has_site: bool, trigger: str, *, website_builder_enabled: bool = True,
+    asset_generation_enabled: bool = True,
 ) -> list[str]:
     run = ["contact_enrichment"]
-    if has_site and (
+    if asset_generation_enabled and has_site and (
         {"redesign", "seo"} & set(services) or trigger == TriggerType.BROKEN_OR_OUTDATED_SITE
     ):
         run.append("audit")
-    if {"logo", "website", "redesign"} & set(services):
+    if asset_generation_enabled and {"logo", "website", "redesign"} & set(services):
         run.append("branding")
-    if website_builder_enabled and {"website", "redesign"} & set(services):
+    if asset_generation_enabled and website_builder_enabled and {"website", "redesign"} & set(services):
         run.append("website_builder")
     if "branding" in run or "website_builder" in run:
         run.append("quality_check")
@@ -304,6 +305,7 @@ class RequirementsAgent:
                     has_site,
                     lead.trigger_type,
                     website_builder_enabled=ctx.settings.website_builder_enabled,
+                    asset_generation_enabled=ctx.settings.asset_generation_enabled,
                 ),
                 "assumptions": assumptions,
                 "used_llm": llm is not None,
