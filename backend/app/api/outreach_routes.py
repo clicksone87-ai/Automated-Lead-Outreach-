@@ -139,11 +139,14 @@ async def manual_outreach(
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=100, ge=1, le=250),
     q: str | None = Query(default=None, max_length=120),
+    channel: str = "all",
 ) -> dict[str, Any]:
     await sync_queue(session)
     await session.commit()
     try:
-        return await manual.list_queue_page(session, state, page=page, page_size=page_size, q=q)
+        return await manual.list_queue_page(
+            session, state, page=page, page_size=page_size, q=q, channel=channel
+        )
     except ValueError as exc:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(exc)) from exc
 

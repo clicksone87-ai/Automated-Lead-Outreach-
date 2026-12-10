@@ -95,14 +95,16 @@ function DraftCard({ item }: { item: ManualOutreachItem }) {
           </a>
         ) : null}
       </header>
-      {item.whatsapp_url && (
+      {(item.phone || item.whatsapp_url) && (
         <div className="mb-3 flex flex-wrap items-center gap-2 text-sm">
-          <span className="text-muted-foreground">Phone: {item.phone}</span>
-          <Button asChild variant="outline" size="sm">
-            <a href={item.whatsapp_url} target="_blank" rel="noopener noreferrer">
-              <MessageCircle className="size-4" aria-hidden /> Open WhatsApp draft
-            </a>
-          </Button>
+          {item.phone && <span className="text-muted-foreground">Phone: {item.phone}</span>}
+          {item.whatsapp_url && (
+            <Button asChild variant="outline" size="sm">
+              <a href={item.whatsapp_url} target="_blank" rel="noopener noreferrer">
+                <MessageCircle className="size-4" aria-hidden /> Open WhatsApp draft
+              </a>
+            </Button>
+          )}
         </div>
       )}
       <div className="grid gap-3 md:grid-cols-3">
@@ -155,10 +157,16 @@ export default function ManualOutreachPage() {
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [filter, setFilter] = useState<(typeof FILTERS)[number]["key"]>("all");
-  const { data, isLoading, isError, error, refetch, isFetching } = useManualOutreach("pending", page, debouncedSearch);
+  const [section, setSection] = useState<"whatsapp" | "other">("whatsapp");
+  const whatsappQueue = useManualOutreach("pending", page, debouncedSearch, "whatsapp");
+  const otherQueue = useManualOutreach("pending", page, debouncedSearch, "other");
+  const selectedQueue = section === "whatsapp" ? whatsappQueue : otherQueue;
+  const { data, isLoading, isError, error, refetch, isFetching } = selectedQueue;
   const active = FILTERS.find((f) => f.key === filter) ?? FILTERS[0];
   const items = (data?.items ?? []).filter(active.test);
   const pageCount = Math.max(1, Math.ceil((data?.total ?? 0) / PAGE_SIZE));
+  const whatsappCount = whatsappQueue.data?.total ?? 0;
+  const otherCount = otherQueue.data?.total ?? 0;
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -172,17 +180,37 @@ export default function ManualOutreachPage() {
     <>
       <PageHeader
         title="Manual outreach"
-        description={MANUAL_TEAM ? "Send the message yourself, then mark it as sent to update the shared list." : "Reach leads by hand with messages that are already written: check or find the contact, send the message, then mark it as sent. Leads with no contact you can find go to the trash."}
+        description="WhatsApp leads and other manual outreach are kept in separate lists. Send each message yourself, then mark it as sent."
         actions={data ? <p className="tabular text-sm text-muted-foreground">{data.total} waiting{isFetching ? " · refreshing" : ""}</p> : null}
       />
       {isError ? (
         <ErrorState error={error} onRetry={() => refetch()} />
       ) : isLoading ? (
         <CardsSkeleton count={3} />
-      ) : !data || data.total === 0 ? (
-        <EmptyState icon={Inbox} title="Nothing to send by hand" description="Leads reached through a post, profile, contact form or a contact you still have to find appear here." />
+      ) : !data ? (
+        <CardsSkeleton count={3} />
       ) : (
         <>
+          <div role="tablist" aria-label="Manual outreach type" className="mb-4 flex flex-wrap gap-2">
+            {([
+              ["whatsapp", "WhatsApp leads", whatsappCount],
+              ["other", "Other manual outreach", otherCount],
+            ] as const).map(([key, label, count]) => (
+              <button
+                key={key}
+                type="button"
+                role="tab"
+                aria-selected={section === key}
+                onClick={() => { setSection(key); setPage(1); setFilter("all"); }}
+                className={cn(
+                  "cursor-pointer rounded-full border px-3 py-2 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-primary",
+                  section === key ? "border-primary bg-primary text-primary-foreground" : "hover:bg-muted",
+                )}
+              >
+                {label} <span className="tabular opacity-70">{count}</span>
+              </button>
+            ))}
+          </div>
           <label className="mb-4 flex h-10 max-w-xl items-center gap-2 rounded-md border bg-background px-3 text-muted-foreground focus-within:ring-2 focus-within:ring-ring">
             <Search className="size-4 shrink-0" aria-hidden />
             <span className="sr-only">Search businesses</span>
@@ -211,7 +239,13 @@ export default function ManualOutreachPage() {
               </button>
             ))}
           </div>
-          {items.length === 0 ? <p className="text-sm text-muted-foreground">No businesses on this page match this filter.</p> : (
+          {data.total === 0 ? (
+            <EmptyState
+              icon={section === "whatsapp" ? MessageCircle : Inbox}
+              title={section === "whatsapp" ? "No WhatsApp leads waiting" : "No other manual outreach waiting"}
+              description={section === "whatsapp" ? "Leads with a valid phone number and prepared message will appear here." : "Social posts, contact forms, and leads needing a contact search will appear here."}
+            />
+          ) : items.length === 0 ? <p className="text-sm text-muted-foreground">No businesses on this page match this filter.</p> : (
             <div className="grid items-start gap-4">
               {items.map((item) => <DraftCard key={item.id} item={item} />)}
             </div>

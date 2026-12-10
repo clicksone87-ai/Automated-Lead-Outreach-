@@ -36,9 +36,10 @@ async def existing_queue(
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=100, ge=1, le=250),
     q: str | None = Query(default=None, max_length=120),
+    channel: Literal["all", "whatsapp", "other"] = "all",
 ):
     return await manual_outreach.list_queue_page(
-        session, state, page=page, page_size=page_size, q=q
+        session, state, page=page, page_size=page_size, q=q, channel=channel
     )
 
 

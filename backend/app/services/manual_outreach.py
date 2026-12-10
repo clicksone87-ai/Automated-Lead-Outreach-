@@ -371,14 +371,47 @@ async def list_queue_page(
     page: int = 1,
     page_size: int = 100,
     q: str | None = None,
+    channel: str = "all",
 ) -> dict[str, object]:
     """Return one searchable slice so a large team queue stays quick to load and refresh."""
     if status not in {"pending", "done", "skipped"}:
         raise ValueError("invalid status")
+    if channel not in {"all", "whatsapp", "other"}:
+        raise ValueError("invalid outreach channel")
     filters = [ManualOutreach.status == status, working()]
     term = (q or "").strip()
     if term:
         filters.append(Business.name.ilike(f"%{term}%"))
+    if channel != "all":
+        candidate_filters = filters
+        if channel == "whatsapp":
+            candidate_filters = [*filters, Business.phone.is_not(None)]
+        rows = (
+            await session.execute(
+                select(ManualOutreach, Lead, Business)
+                .join(Lead, Lead.id == ManualOutreach.lead_id)
+                .outerjoin(Business, Business.id == Lead.business_id)
+                .where(*candidate_filters)
+                .order_by(ManualOutreach.created_at.asc(), ManualOutreach.id.asc())
+            )
+        ).all()
+        lead_ids = [lead.id for _, lead, _ in rows]
+        proposals = await _latest_proposals(session, lead_ids)
+        runs = await _runs(session, [item.lead_id for item, _, _ in rows if item.assets_requested])
+        items = [
+            _item_out(item, lead, business, proposals.get(lead.id), runs.get(lead.id, []))
+            for item, lead, business in rows
+        ]
+        items = [item for item in items if bool(item["whatsapp_url"]) == (channel == "whatsapp")]
+        total = len(items)
+        offset = (page - 1) * page_size
+        return {
+            "items": items[offset : offset + page_size],
+            "total": total,
+            "page": page,
+            "page_size": page_size,
+        }
+
     total = int(
         (
             await session.execute(
