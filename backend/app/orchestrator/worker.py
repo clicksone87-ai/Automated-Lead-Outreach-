@@ -19,6 +19,7 @@ from typing import Any, ClassVar
 
 import httpx
 from arq import Retry, Worker, cron
+from redis.asyncio import Redis
 
 from app.adapters.registry import get_adapters
 from app.agents.discovery.runner import is_due, run_source
@@ -196,6 +197,21 @@ async def run_workers() -> None:
     workers = [_worker(WorkerSettings), _worker(DiscoveryWorkerSettings)]
     loop = asyncio.get_running_loop()
 
+    async def report_liveness() -> None:
+        """Keep the dashboard heartbeat fresh even when every Arq job slot is occupied."""
+        client = Redis.from_url(get_settings().redis_url, decode_responses=True)
+        try:
+            while True:
+                try:
+                    await client.set(
+                        "heartbeat:worker", datetime.now(UTC).isoformat(), ex=600
+                    )
+                except Exception:
+                    logger.exception("worker liveness heartbeat failed")
+                await asyncio.sleep(30)
+        finally:
+            await client.aclose()
+
     def stop(sig: signal.Signals) -> None:
         for w in workers:
             w.handle_sig(sig)
@@ -203,11 +219,14 @@ async def run_workers() -> None:
     for sig in (signal.SIGINT, signal.SIGTERM):
         with contextlib.suppress(NotImplementedError):  # Windows dev hosts
             loop.add_signal_handler(sig, stop, sig)
+    heartbeat_task = asyncio.create_task(report_liveness(), name="worker-liveness")
     try:
         await asyncio.gather(*(w.async_run() for w in workers))
     except asyncio.CancelledError:
         logger.info("worker stopped")
     finally:
+        heartbeat_task.cancel()
+        await asyncio.gather(heartbeat_task, return_exceptions=True)
         await asyncio.gather(*(w.close() for w in workers), return_exceptions=True)
 
 
