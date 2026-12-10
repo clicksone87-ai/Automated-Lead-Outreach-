@@ -150,6 +150,7 @@ async def send_due(session: AsyncSession, settings: Settings, adapters: Adapters
     for msg, proposal, lead in due:
         verdict = await PolicyEngine(session, settings=settings).evaluate_outreach(
             lead, email=msg.to_email, recipient_type=lead.recipient_type or "unknown",
+            gmail_draft=getattr(adapters.email, "delivery", None) == "draft",
         )  # fmt: skip
         if not verdict.allowed:
             # Waiting (send limit, sender details not set yet) keeps it

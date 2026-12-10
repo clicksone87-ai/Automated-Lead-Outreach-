@@ -331,12 +331,12 @@ class PolicyEngine:
         return PolicyVerdict(results)
 
     async def evaluate_outreach(
-        self, lead: Lead, *, email: str, recipient_type: str
+        self, lead: Lead, *, email: str, recipient_type: str, gmail_draft: bool = False
     ) -> PolicyVerdict:
         """The full pre-send gate: all checks run and are logged, and any failure blocks."""
         rs = await runtime_settings.load(self.session)
         demo_mode = self.settings.mocks_allowed
-        action = "send_email"
+        action = "draft_email" if gmail_draft else "send_email"
         country = await self.check_country(
             action=action, lead=lead, purpose="send", recipient_type=recipient_type
         )
@@ -348,9 +348,13 @@ class PolicyEngine:
             country,
             await self.check_language(action=action, lead=lead, purpose="send", rs=rs),
             await self.check_cooldown_and_lock(action=action, lead=lead),
-            await self.check_send_limits(action=action, lead_id=lead.id, rs=rs),
-            await self.check_qa_gate(action=action, lead=lead),
+        ]
+        if not gmail_draft:
+            results.append(await self.check_send_limits(action=action, lead_id=lead.id, rs=rs))
+        if not gmail_draft or self.settings.asset_generation_enabled:
+            results.append(await self.check_qa_gate(action=action, lead=lead))
+        results.extend([
             await self.check_recipient(action=action, lead=lead, email=email, demo_mode=demo_mode),
             await self.check_sender_identity(action=action, lead_id=lead.id),
-        ]
+        ])
         return PolicyVerdict(results)

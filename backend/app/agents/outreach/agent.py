@@ -71,6 +71,7 @@ class OutreachAgent:
             lead,
             email=proposal.to_email,
             recipient_type=lead.recipient_type or "unknown",
+            gmail_draft=getattr(ctx.adapters.email, "delivery", None) == "draft",
         )
         if not verdict.allowed:
             first = verdict.failures[0]
