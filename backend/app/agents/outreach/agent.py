@@ -137,6 +137,7 @@ class OutreachAgent:
         except LocalLinkError as exc:  # retrying cannot help: the draft itself must change
             return AgentOutcome(False, LeadStatus.NEEDS_REVIEW, str(exc)[:500])
         if msg.delivery_status == DeliveryStatus.DRAFTED:
+            _login_retry_at = 0.0
             where = "a Gmail compose link" if msg.provider_id and msg.provider_id.startswith(
                 "compose:") else "Gmail Drafts"  # fmt: skip
             await activity.emit(s, "email_drafted", f"Proposal for {proposal.to_email} is ready "

@@ -30,7 +30,7 @@ FAST_TIMEOUTS: dict[str, float] = {
     "contact_enrichment": 90,
     "audit_light": 120,
     "proposal": 180,
-    "outreach": 60,
+    "outreach": 180,  # Gmail drafts wait for the worker's shared IMAP lock
 }
 HEAVY_TIMEOUTS: dict[str, float] = {
     "audit": 420,

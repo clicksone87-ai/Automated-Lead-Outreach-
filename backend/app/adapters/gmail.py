@@ -128,6 +128,7 @@ class GmailEmail:
         self._password = app_password
         self.delivery = "send" if delivery == "send" else "draft"
         self._imap = (imap_host, imap_port)
+        self._draft_lock = asyncio.Lock()
         self._smtp = (smtp_host, smtp_port)
         self._smtp_ssl = (smtp_host, smtp_ssl_port)
         self._imap_factory = imap_factory or (lambda h, p: imaplib.IMAP4_SSL(h, p, timeout=30))
@@ -268,7 +269,16 @@ class GmailEmail:
         mid = self.message_id(email.idempotency_key)
         msg = build_mime(email, mid)
         if self.hands_off:
-            await asyncio.to_thread(self._append_draft, msg.as_bytes(), mid)
+            # Concurrent IMAP logins can fail even when the account credentials work.
+            async with self._draft_lock:
+                raw = msg.as_bytes()
+                try:
+                    await asyncio.to_thread(self._append_draft, raw, mid)
+                except imaplib.IMAP4.error as exc:
+                    if "invalid credentials" not in str(exc).lower():
+                        raise
+                    await asyncio.sleep(3)
+                    await asyncio.to_thread(self._append_draft, raw, mid)
         else:
             await asyncio.to_thread(self._send, msg)
         return mid
