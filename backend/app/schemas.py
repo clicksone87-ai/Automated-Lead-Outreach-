@@ -260,6 +260,8 @@ class OverviewOut(BaseModel):
     autonomy_stage: int
     awaiting_approval: int
     gmail_drafts: int
+    gmail_auth_error: bool = False
+    gmail_queued: int = 0
     inbox_count: int
 
 

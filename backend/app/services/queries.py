@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.adapters.registry import Adapters
 from app.agents.discovery.sources import SOURCES
-from app.config import Settings, integration_status, sender_placeholders
+from app.config import Settings, get_settings, integration_status, sender_placeholders
 from app.db.models import (
     ActivityEvent,
     AgentRun,
@@ -98,6 +98,19 @@ STAGES: list[tuple[str, str, set[str]]] = [
         },
     ),
 ]
+if not get_settings().asset_generation_enabled:
+    STAGES = [
+        ("discovery", "Discovery", {LeadStatus.DISCOVERED}),
+        ("requirements", "Qualification", {LeadStatus.QUALIFIED}),
+        ("contact", "Contact found", {LeadStatus.CONTACT_FOUND, LeadStatus.AUDITED,
+            LeadStatus.BRANDED, LeadStatus.BUILT, LeadStatus.QA_PASSED}),
+        ("review", "Review", {LeadStatus.NEEDS_REVIEW}),
+        ("proposal", "Manual / pending", {LeadStatus.AWAITING_APPROVAL}),
+        ("queued", "Email queued", {LeadStatus.APPROVED}),
+        ("drafts", "Gmail drafts", {LeadStatus.AWAITING_SEND}),
+        ("outreach", "Contacted", {LeadStatus.SENT, LeadStatus.REPLIED, LeadStatus.WON, LeadStatus.LOST}),
+    ]
+
 STOPPED = {
     LeadStatus.REJECTED_LOW_INTENT,
     LeadStatus.PARKED_LANGUAGE,
@@ -376,6 +389,15 @@ async def overview(session: AsyncSession) -> OverviewOut:
             select(func.count()).select_from(Reply).where(Reply.handed_to_inbox.is_(True))
         )
     ).scalar_one()
+    latest_upload = await session.scalar(
+        select(func.max(ActivityEvent.created_at)).where(ActivityEvent.kind == "email_drafted")
+    )
+    last_auth_error = await session.scalar(
+        select(func.max(AgentRun.started_at)).where(
+            AgentRun.agent == "outreach", AgentRun.status == RunStatus.FAILED,
+            AgentRun.error.ilike("%invalid credentials%"),
+        )
+    )
     return OverviewOut(
         stages=stages,
         stopped={str(s): int(counts[s]) for s in STOPPED if counts.get(s)},
@@ -387,6 +409,8 @@ async def overview(session: AsyncSession) -> OverviewOut:
         autonomy_stage=rs.autonomy_stage,
         awaiting_approval=int(awaiting),
         gmail_drafts=int(counts.get(LeadStatus.AWAITING_SEND, 0)),
+        gmail_auth_error=bool(last_auth_error and (not latest_upload or last_auth_error > latest_upload)),
+        gmail_queued=int(counts.get(LeadStatus.APPROVED, 0)),
         inbox_count=int(inbox),
     )
 

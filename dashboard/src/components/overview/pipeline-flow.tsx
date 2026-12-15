@@ -19,6 +19,9 @@ import { cn } from "@/lib/utils";
 
 const ICONS: Record<string, LucideIcon> = {
   discovery: Radar,
+  review: ClipboardCheck,
+  queued: Mail,
+  drafts: Mail,
   requirements: FileSearch,
   contact: Contact,
   audit: Building2,
@@ -87,7 +90,7 @@ export function PipelineFlow({ stages }: { stages: Overview["stages"] }) {
                     "group relative flex h-full flex-col gap-2 overflow-hidden rounded-xl border bg-surface-raised p-3 transition-all hover:-translate-y-0.5 hover:border-primary/40 hover:shadow-soft",
                     hot && "border-primary/25",
                   )}
-                  aria-label={`${stage.label}: ${stage.current} now, ${stage.reached} reached`}
+                  aria-label={`${stage.label}: ${stage.current} leads`}
                 >
                   {hot && (
                     <div
@@ -113,7 +116,6 @@ export function PipelineFlow({ stages }: { stages: Overview["stages"] }) {
                     <div className="truncate text-xs font-medium text-muted-foreground group-hover:text-foreground" title={stage.label}>
                       {stage.label}
                     </div>
-                    <div className="tabular truncate text-xs text-muted-foreground">{stage.reached} reached</div>
                   </div>
                 </Link>
               </motion.div>

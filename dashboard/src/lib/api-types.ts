@@ -1840,6 +1840,8 @@ export interface components {
             awaiting_approval: number;
             /** Gmail Drafts */
             gmail_drafts: number;
+            gmail_auth_error: boolean;
+            gmail_queued: number;
             /** Inbox Count */
             inbox_count: number;
         };

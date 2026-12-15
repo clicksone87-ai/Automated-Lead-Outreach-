@@ -24,8 +24,8 @@ import { SERVICES, TRIGGERS } from "@/lib/status";
 import { LANGUAGES } from "@/lib/markets";
 
 const STAGES: Record<string, string> = {
-  discovery: "Discovery", requirements: "Requirements", contact: "Contact", audit: "Audit",
-  branding: "Branding", builder: "Builder", qa: "QA", proposal: "Proposal", outreach: "Outreach",
+  discovery: "Discovery", requirements: "Qualification", contact: "Contact found", review: "Review",
+  proposal: "Manual / pending", queued: "Email queued", drafts: "Gmail drafts", outreach: "Contacted",
   stopped: "Stopped",
 };
 //const COUNTRIES = ["US", "GB", "IE", "DE", "FR", "ES"];

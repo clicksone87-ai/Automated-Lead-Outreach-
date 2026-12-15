@@ -235,7 +235,7 @@ class SchedulerSettings:
         cron(tick_sources, minute=set(range(60)), run_at_startup=True),
         cron(fast_sweep, minute=set(range(1, 60, 5))),
         cron(heavy_picker, minute={4, 19, 34, 49}),
-        cron(draft_sweep, minute={9, 24, 39, 54}),
+        cron(draft_sweep, minute=set(range(4, 60, 5)), run_at_startup=True),
         cron(sent_from_gmail, minute={13, 43}),
         cron(reddit_deletion_sync, hour={4}, minute={7}),
         cron(daily_backup, hour={3}, minute={15}),

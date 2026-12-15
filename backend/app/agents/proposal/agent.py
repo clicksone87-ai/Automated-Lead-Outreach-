@@ -11,9 +11,13 @@ import logging
 import uuid
 from typing import Any, ClassVar, Self
 
+import httpx
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select, update
 
+from app.adapters.base import AdapterUnavailableError
+from app.orchestrator.errors import TransientAgentError
+from app.orchestrator.budget import BudgetExceededError
 from app.adapters.llm import LLMOutputError, LLMRequest, spare_primary
 from app.agents.contact_enrichment.agent import track_for_contact
 from app.config import Settings
@@ -107,6 +111,29 @@ class ProposalDraft(BaseModel):
                 else {}
             ),
         )
+
+
+def local_draft(name: str, services: list[str], language: str) -> ProposalDraft:
+    """Offer a relevant next step without asserting an unverified problem."""
+    business = " ".join(plain(name).split())[:54] or "your business"
+    if "redesign" in services:
+        idea = "simplify the homepage so visitors can find your services and request a quote"
+    elif "website" in services:
+        idea = "build a mobile-friendly page with your services and a clear way to get in touch"
+    elif "logo" in services:
+        idea = "create a logo that works across your website, social profiles and print materials"
+    elif "seo" in services:
+        idea = "organize your service pages around what potential customers search for"
+    else:
+        idea = "make it easier for visitors to find your services and contact you online"
+    intro = f"Would it help {business} to {idea}?"
+    closing = "If that sounds useful, I can send a short outline. Would you like to see it?"
+    message = f"Hello, I am with ClicksOne. {intro} {closing}"
+    return ProposalDraft(
+        subject=f"An idea for {business}", greeting="Hello,", preview_text=intro[:120],
+        intro=intro, claims=[], closing=closing, signoff=signature.signoff(language),
+        dm_draft=message, contact_form_draft=message, comment_draft=intro,
+    )
 
 
 def _scrubbed(draft: ProposalDraft, language: str) -> ProposalDraft:
@@ -232,7 +259,7 @@ class ProposalAgent:
 
     async def run(self, ctx: AgentContext, lead_id: uuid.UUID) -> AgentOutcome:
         lead = await ctx.session.get(Lead, lead_id)
-        if lead is not None and lead.pipeline_state.get(FREE_ASSETS):
+        if ctx.settings.asset_generation_enabled and lead is not None and lead.pipeline_state.get(FREE_ASSETS):
             added = await self._add_files(ctx, lead)
             if added is not None:
                 return added
@@ -270,7 +297,7 @@ class ProposalAgent:
         problem = ""
         for attempt in (1, 2):
             try:
-                candidate = await spare_primary(
+                candidate = await asyncio.wait_for(spare_primary(
                     ctx.adapters.llm, bool(lead.pipeline_state.get(FREE_ASSETS))
                 ).structured(
                     s,
@@ -304,7 +331,11 @@ class ProposalAgent:
                         },
                     ),
                     ProposalDraft,
-                )
+                ), timeout=25)
+            except (TransientAgentError, AdapterUnavailableError, BudgetExceededError,
+                    httpx.HTTPError, TimeoutError, OSError) as exc:
+                logger.info("Proposal writer unavailable (%s)", type(exc).__name__)
+                break
             except LLMOutputError as exc:
                 problem = str(exc)[:300]
                 continue
@@ -314,7 +345,10 @@ class ProposalAgent:
                 break
             logger.info("proposal draft rejected (attempt %d): %s", attempt, problem)
         if draft is None:
-            return AgentOutcome(False, LeadStatus.NEEDS_REVIEW, f"proposal rejected: {problem}")
+            if ctx.settings.asset_generation_enabled or ctx.settings.gmail_mode != "draft":
+                return AgentOutcome(False, LeadStatus.NEEDS_REVIEW, "proposal writer unavailable")
+            draft = local_draft(business.name, brief.get("services") or [], "en")
+            language = "en"
 
         token = make_token(ctx.settings, business.id, email or f"lead:{lead.id}")
         unsubscribe = unsubscribe_link(ctx.settings, token)
@@ -548,6 +582,8 @@ class ProposalAgent:
         ctx: AgentContext, lead: Lead
     ) -> tuple[list[dict[str, Any]], str | None, dict[str, Any]]:
         """Drafts to attach, fitted to Gmail's size limit, and the live preview link if public."""
+        if not ctx.settings.asset_generation_enabled:
+            return [], None, attachment_policy.report_for([])
         out: list[dict[str, Any]] = []
         logos = (
             (

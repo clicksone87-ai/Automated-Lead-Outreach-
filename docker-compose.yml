@@ -108,6 +108,7 @@ services:
         limits: { memory: 1g, cpus: "2" }
 
   worker-heavy:
+    profiles: ["assets"]
     # Heavy lane: Playwright audits, logo concepts and website builds for top leads only.
     <<: *backend
     command: ["arq", "app.orchestrator.worker.HeavyWorkerSettings"]

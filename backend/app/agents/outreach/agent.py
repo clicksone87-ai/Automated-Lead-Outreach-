@@ -6,7 +6,9 @@ direct sending waits for the recipient's business hours.
 
 from __future__ import annotations
 
+import imaplib
 import logging
+import time
 import uuid
 from datetime import UTC, datetime, timedelta
 from typing import ClassVar
@@ -37,11 +39,16 @@ STATUS_FOR_CHECK = {
 }
 
 
+# Share one backoff window across this worker's concurrent leads.
+_login_retry_at = 0.0
+
+
 class OutreachAgent:
     name: ClassVar[str] = "outreach"
     expensive: ClassVar[bool] = False
 
     async def run(self, ctx: AgentContext, lead_id: uuid.UUID) -> AgentOutcome:
+        global _login_retry_at
         s = ctx.session
         lead = await s.get(Lead, lead_id)
         if lead is None or lead.business_id is None:
@@ -66,6 +73,9 @@ class OutreachAgent:
             return AgentOutcome(
                 False, LeadStatus.AWAITING_APPROVAL, "manual route: a human sends this proposal"
             )
+
+        if ctx.settings.gmail_mode == "draft" and time.monotonic() < _login_retry_at:
+            return AgentOutcome(False, LeadStatus.APPROVED, "Gmail login failed; queued for retry")
 
         verdict = await PolicyEngine(s, settings=ctx.settings).evaluate_outreach(
             lead,
@@ -120,6 +130,10 @@ class OutreachAgent:
                     to=proposal.to_email, subject=proposal.subject, html=proposal.body_html,
                     text=proposal.body_text, attachments=proposal.attachments,
                 )  # fmt: skip
+        except imaplib.IMAP4.error as exc:
+            if ctx.settings.gmail_mode == "draft" and "invalid credentials" in str(exc).lower():
+                _login_retry_at = time.monotonic() + 900
+            raise
         except LocalLinkError as exc:  # retrying cannot help: the draft itself must change
             return AgentOutcome(False, LeadStatus.NEEDS_REVIEW, str(exc)[:500])
         if msg.delivery_status == DeliveryStatus.DRAFTED:

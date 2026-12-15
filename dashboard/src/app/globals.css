@@ -24,7 +24,7 @@
   --surface-raised: oklch(1 0 0);
 
   /* Brand accent: indigo, with a violet partner for gradients */
-  --primary: oklch(0.53 0.22 277);
+  --primary: #60449b;
   --primary-2: oklch(0.56 0.24 302);
   --primary-foreground: oklch(0.99 0 0);
   --primary-soft: oklch(0.955 0.03 280);
@@ -105,7 +105,7 @@
   --surface-sunken: oklch(0.165 0.024 278);
   --surface-raised: oklch(0.21 0.028 278);
 
-  --primary: oklch(0.7 0.17 280);
+  --primary: #ac93ff;
   --primary-2: oklch(0.7 0.19 310);
   --primary-foreground: oklch(0.15 0.04 278);
   --primary-soft: oklch(0.28 0.07 280);

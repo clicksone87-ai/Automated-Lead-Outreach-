@@ -34,6 +34,7 @@ from app.db.models import (
     ApprovalStatus,
     Brief,
     Business,
+    Contact,
     Lead,
     LeadStatus,
     ManualOutreach,
@@ -794,7 +795,7 @@ def _lane_busy(timings: dict[str, Any] | None, now: datetime) -> bool:
         mark_at = f.get("started") or f.get("queued")
         if mark_at and now - datetime.fromisoformat(mark_at) < STUCK_AFTER:
             return True
-    return heavy_in_progress((timings or {}).get("heavy") or {}, now)
+    return get_settings().asset_generation_enabled and heavy_in_progress((timings or {}).get("heavy") or {}, now)
 
 
 async def due_for_drafts(
@@ -833,9 +834,18 @@ async def due_for_drafts(
                 ~select(Proposal.id).where(Proposal.lead_id == Lead.id).exists(),
                 ~proposal_runs.where(AgentRun.status == RunStatus.SUCCEEDED).exists(),
                 ~proposal_runs.where(AgentRun.started_at >= now - DRAFT_RETRY).exists(),
-                attempts < DRAFT_MAX_ATTEMPTS,
+                or_(attempts < DRAFT_MAX_ATTEMPTS, ~proposal_runs.where(
+                    AgentRun.started_at >= now - timedelta(days=1)
+                ).exists()),
             )
-            .order_by(Lead.intent_score.desc().nulls_last(), Lead.created_at.desc())
+            .order_by(
+                select(Contact.id).where(
+                    Contact.id == func.cast(Lead.pipeline_state["contact_id"].astext, Contact.id.type),
+                    Contact.type == "email",
+                    Contact.verification_status.in_(("valid", "catch_all")),
+                ).exists().desc(),
+                Lead.intent_score.desc().nulls_last(), Lead.created_at.desc(),
+            )
             .limit(limit * 3)
         )
     ).all()
@@ -884,6 +894,8 @@ async def approved_without_draft(
             AgentRun.lead_id == Lead.id,
             AgentRun.agent == "outreach",
             AgentRun.status == RunStatus.FAILED,
+            func.coalesce(AgentRun.error, "").not_ilike("%invalid credentials%"),
+            func.coalesce(AgentRun.error, "").not_ilike("%socket.gaierror%"),
         )
         .scalar_subquery()
     )

@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import { cn } from "@/lib/utils";
 
 /**
@@ -24,10 +25,10 @@ export function BrandMark({ className, live = false, title = "Clicksone Leads" }
 export function BrandLockup({ live = false, compact = false }: { live?: boolean; compact?: boolean }) {
   return (
     <div className="flex min-w-0 items-center gap-3">
-      <BrandMark className="size-8 shrink-0" live={live} />
+      <Image src="/clicksone.png" alt="ClicksOne" width={36} height={36} unoptimized className={cn("size-9 rounded-lg bg-white p-1", live && "ring-1 ring-primary/30")} />
       {!compact && (
         <div className="min-w-0 leading-tight">
-          <div className="truncate text-[15px] font-semibold tracking-tight text-sidebar-strong">Clicksone Leads</div>
+          <div className="truncate text-[15px] font-semibold tracking-tight text-sidebar-strong">ClicksOne Leads</div>
           <div className="truncate text-xs text-sidebar-muted">Find, prepare, reach out</div>
         </div>
       )}

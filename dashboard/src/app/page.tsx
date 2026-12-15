@@ -11,7 +11,7 @@ import { StatusPill } from "@/components/common/status-pill";
 import { ActivityFeed } from "@/components/overview/activity-feed";
 import { AgentCards } from "@/components/overview/agent-cards";
 import { CostChart } from "@/components/overview/cost-chart";
-import { LaneSpeed } from "@/components/overview/lane-speed";
+
 import { PipelineFlow } from "@/components/overview/pipeline-flow";
 import { SystemHealth } from "@/components/overview/system-health";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -34,7 +34,7 @@ export default function OverviewPage() {
     <>
       <PageHeader
         title="Overview"
-        description="Where every lead is right now, what the agents are doing, and what it's costing."
+        description="Track leads from discovery to your team's next conversation."
         actions={
           <StatusPill tone={live.connected ? "success" : "neutral"} pulse={live.connected}>
             {live.connected ? "Live" : "Polling"}
@@ -46,6 +46,12 @@ export default function OverviewPage() {
         <ErrorState error={overview.error} onRetry={() => overview.refetch()} />
       ) : (
         <div className="stagger space-y-6">
+          {o?.gmail_auth_error && (
+            <div role="alert" className="flex items-center gap-3 rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-sm">
+              <MailWarning className="size-5 shrink-0" />
+              <span><strong>Gmail sign-in failed.</strong> Update the app password to resume uploads. {o.gmail_queued} approved leads are queued.</span>
+            </div>
+          )}
           {!o ? (
             <CardsSkeleton />
           ) : (
@@ -53,9 +59,10 @@ export default function OverviewPage() {
               <StatCard index={0} label="New leads today" value={o.leads_today} hint={`${o.leads_7d} in the last 7 days`} icon={UserPlus} />
               <StatCard
                 index={1}
-                label="Awaiting approval"
-                value={o.awaiting_approval}
-                hint={o.autonomy_stage === 1 ? "Stage 1: every email needs your approval" : "Auto-sending within limits"}
+                label="Gmail drafts"
+                value={o.gmail_drafts}
+                hint={`${o.gmail_queued} queued locally / 1,500 draft target`}
+                footer={<Meter value={o.gmail_drafts} max={1500} label="Gmail drafts ready" />}
                 icon={MailCheck}
               />
               <StatCard
@@ -107,12 +114,12 @@ export default function OverviewPage() {
             </div>
           </Panel>
 
-          <LaneSpeed />
+
 
           <div className="grid gap-6 xl:grid-cols-3">
             <Panel className="xl:col-span-2">
               <PanelHeader title="Agents" description="Status, last run and today's cost per agent." />
-              <div className="p-5">{!o ? <CardsSkeleton count={6} className="xl:grid-cols-3" /> : <AgentCards agents={o.agents} />}</div>
+              <div className="p-5">{!o ? <CardsSkeleton count={6} className="xl:grid-cols-3" /> : <AgentCards agents={o.agents.filter((a) => !["website_builder", "branding", "quality_check", "audit"].includes(a.agent))} />}</div>
             </Panel>
 
             <Panel className="flex flex-col">
